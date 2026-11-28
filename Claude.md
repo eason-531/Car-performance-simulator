@@ -100,3 +100,65 @@ remaining:
   - hybrid model limits: no charge state, temperature, regeneration or deployment strategy; Dyno engine-only; front motor axles share one traction limit
   - Launch Lab, 3D Highway (later milestones)
 ```
+
+```yaml
+schema: claude-change-log/v1
+update: next_update (Codex.md at 2066b6b, merged from PR #14 d9d3013 into this branch)
+branch: claude/car-perf-simulator-handoff-l68phc (same branch, PR #13 draft; PR #14 codex/powertrain-audio merged into it at 2066b6b: sound update bcbaea1 + Codex.md d9d3013)
+inputs:
+  codex_md_required: (1) Heavy traffic with Auto Drive off empties after the first group at speed and stops arriving from behind at low speed; (2) Live Drive must keep its assists and progress across desktop Chrome focus / tab / freeze; (3) Controls page with keyboard, Xbox and wheel remapping
+  pr13_review_564bba8: P2 hybrid_axle_tags_do_not_control_traction, P2 prius_stock_ecvt_uses_fictitious_shift_controls, P3 e63_exact_wagon_benchmark_reachable — not addressed in this pass, still open at git show 564bba8:Codex.md
+  baseline: 2066b6b npm run check (sound update included) → see checks
+commits:
+  - b3e16c0: (1) traffic flow
+  - 3cd76b3: (2) background drive
+  - 30ad8fa: (3) Controls page + input router
+  - c7cdbc0: README
+  - (5): this log
+
+changes:
+  heavy_traffic (b3e16c0):
+    reproduction (fixed-step, Taiwan 110, Heavy, AD off, player lane 1, kinematic constant speed and real LiveDriveLoop): 20 km/h → overtaking cars kept until DESPAWN_AHEAD_M 4,000 m; far-ahead count reached maxCars 22–24 by ≈ 70 s; stepEncounters blocked (cars.length ≥ maxCars) → longest empty road 43.3–53.0 s (seeds 1–3), loop 71.1 s (Lexus 25 km/h). 195–200 km/h → encounters timed in driving seconds; longest empty 1.9–15.3 s (SF90 seed 6 15.3 s)
+    cause: capacity consumed by cars that will never be seen again (pulled away far ahead) + encounter rate independent of relative speed
+    fix (traffic.ts):
+      - despawn: generated car (not scripted, pacer or queue) with x > player + RELEASE_AHEAD_M 900 and speed > player + 1 → removed (event 'despawn')
+      - LevelSpec.near (very-sparse 0, sparse 0, mid 5, heavy 10, jam 0); NEAR_WINDOW_M [−220, +650]; stepFlow every 0.6–1.4 s of driving (first after 1 s): count cars in window; below target and below maxCars → 1–2 cars: player faster than flow (limit × level flow + 3 m/s) → ahead at SPAWN_AHEAD_MIN_M + 60 … 600 m (player lane: ≥ leadSpawnGap, speed ≤ vP − 1); slower → behind 70–190 m, speed vP + 3…8 within the road's over-limit cap, never the player's lane, no Autobahn trucks; comparable → either side; spawnClear required
+      - separate seeded stream flowRng = Rng(flowSeed(seed)) swapped in for the replenishment draws; setSeed reseeds both; replays stay deterministic (replay test a == b)
+    regression (src/assist/__tests__/heavyFlow.test.ts, 30 s warm-up + 120 s, view −30…+170 m):
+      195 km/h SF90: seeds 1/2/3/6 Heavy new cars ahead 64/61/63/65, longest empty 0.8/2.3/0.0/1.8 s; Sparse 8/7/8/7, 15.8/19.0/23.7/28.1 s
+      25 km/h Lexus: Heavy rear approaches 35/37/34/34, passes 35/37/33/32, longest empty 0.2/0.0/0.0/1.8 s; Sparse 3/4/1/3, 28.9/37.7/79.7/45.0 s
+      bounds: ≤ 25 cars (maxCars 22 + group 4 bound asserted ≤ 26), no NPC overlap (sampled every 50 ms), no faster NPC runs into the player (the player itself has no collision model)
+    browser (Chromium 158.0.8127.36, production build, normal Drive UI, Taiwan 110 default, seed 1, Auto Drive off, speed held with cruise SET (accelerator only), 120 s, counted from canvas.roadScene bodies every 250 ms): Heavy SF90 190 km/h → 64 new cars drawn, longest empty 0.3 s, ≤ 6 drawn at once; Heavy Lexus 25 km/h → 41 new cars, 0.3 s, ≤ 8; Sparse 190 km/h → 7, 27.9 s, ≤ 2; Sparse 25 km/h → 4, 29.4 s, ≤ 1
+    tests changed: Auto congestion test runs until the seeded pattern reaches 'jam' (≤ 600 s) and until it leaves it (≤ 120 s) instead of hard-coded 159/200 s; replay test asserts ≥ 3 lead changes (was > 3) plus > 20 spawn events
+  background_drive (3cd76b3):
+    before: DriveView blur/visibility → releaseAll() → disengage('focus'); rAF accumulator capped at MAX_FRAME_S 0.1 → no progress while hidden, ≤ 100 ms per late frame
+    fix: releaseInputs() clears pointer/key/pad targets + setDriverInput(0,0) without disengaging; SimClock (src/hooks/simClock.ts): accrue(now) adds wall time since previous call exactly once (non-monotonic ignored), owed capped at MAX_CATCH_UP_S 1,800 s (droppedS), drain(step, budgetMs, now) in 200-step chunks; useDriveSimulation: rAF frames 8 ms budget + setSnapshot, setInterval 250 ms 25 ms budget, MessageChannel continuation 25 ms, wake on visibilitychange / resume / pageshow / focus (work + snapshot); driver input read per drain = cleared targets after blur
+    tests: simClock.test.ts (5): exactly-once across 4 simultaneous wake-ups, 600,000-step backlog drained in 25 ms chunks, cap 60 s → 240 s dropped, non-monotonic, 10-minute Lexus coast from 200 km/h drained in 1-minute throttled 25 ms chunks == uninterrupted run (time, speed, distance, timer bit-identical); AutoDrive.ui: AD survives blur + hidden + return, brake cancels
+    browser (Chromium 158.0.8127.36 headless, production build; hidden tab EMULATED in-page: visibilityState 'hidden', blur event, rAF suspended, timers ≤ 1/s or 1/60 s; freeze = CDP Debugger.pause):
+      cruise only (100 km/h, traffic off): blur 3 s and hidden 8 s → 'Cruise active', 28.12 m/s over 11 s (27.78 expected, 10 m odometer resolution)
+      20 hide/show cycles over 20.0 s at 100 km/h: 560 m vs 555 m expected (no double count)
+      Debugger.pause 10,009 ms: 280 m vs 286 m expected, cruise active; brake (S) → Standby
+      Auto Drive (Heavy): blur 3 s → on, 115 km/h; hidden 10 s → on, elapsed 9.0 → 19.0 s, 0.16 → 0.56 km, 155 km/h shown immediately on return; S → off
+      10-minute coast (two tabs, Lexus from 200 km/h, B hidden 600.2 s with 1 s throttling for 5 min then 60 s wake-ups, F foreground): both end 5 km/h (idle creep in gear), odometer 4.85 km, coast 3.81 km, live timer 628.4 s (B first read) / 629.4 s (both 1 s later); B matched F within 5 ms of return
+      not reproducible here: real tab/window switching (headless and Xvfb Chromium without a window manager keep visibilityState 'visible' and hasFocus true after Target.createTarget / bringToFront / minimise; Playwright's --disable-background-* defaults removed; CDP Page.setWebLifecycleState frozen is a no-op on a visible page, no freeze/resume events)
+  controls (30ad8fa):
+    actions.ts: throttle, brake (pedal 0…1), steer (−1…1), shiftUp, shiftDown, shiftMode, laneLeft, laneRight, autoDrive, cruiseSet, cruiseResume, cruiseCancel, cruiseUp, cruiseDown (repeat on key auto-repeat), boost, reset
+    bindings.ts: slots key / key2 / pad / wheel; Binding = key | button | axisDir{direction, threshold, rest} | pedalAxis{rest, full, deadzone, invert} | steerAxis{center, left, right, deadzone, invert}, optional deviceId (Gamepad.id; captured for wheels and non-standard layouts); defaults key W/S/E/Q/M/Z/X/A/C/V/B/=/-/N/R, key2 ↑/↓/→/←/+/_, pad (standard) RT 7 / LT 6 / left-stick X / RB 5 / LB 4 / Menu 9 / D-pad 14·15 lanes / 12·13 cruise ± / Y 3 / X 2 SET / A 0 RES / B 1 CANCEL / L3 10 boost / View 8 reset, wheel none; findConflict across both key slots and per pad slot (opposite axis directions don't clash); assign replace|swap; restoreDefaults; storage cps:v1:controls {version 1, slots} (separate from cps:v1:settings), invalid entries dropped
+    gamepad.ts: readPads (getGamepads, nonstandard allowed), padFor (deviceId or first standard, else first), pedalFromAxis, steerFromAxis, pressLevel (button on ≥ 0.5 off ≤ 0.3; axis on ≥ threshold off < 0.6 × threshold), InputRouter (keyDown/keyUp/keyPedals, poll → pressed once per press, analog pedals max over pad+wheel, steer wheel ≥ pad; device set change → every edge disarmed until released; release() on blur/hidden)
+    DriveView: keyboard through router (typing guard, focused-pedal keys unchanged), rAF gamepad poll while visible → setPedal('pad', …) + actions; gamepaddisconnected → pedals released; useDriveSimulation InputSource 'pad'
+    ControlsView (#/controls, nav between Results and Garage, icon 'controls'): device tabs, groups Pedals / Steering / Gears / Lanes / Assists / Session, per binding Change (capture: keydown capture phase, Esc cancels, Tab/modifiers ignored; pads read fresh each frame vs a baseline, button ≥ 0.5 or axis moved ≥ 0.5 → button / axisDir / pedalAxis / steerAxis), Clear, Default, conflict Replace / Swap / Cancel, restore device defaults, live device list (id, layout, every axis and button value), live pedal / steering meters, dead zone slider, invert, step calibration (pedal rest → full; steering center → left → right)
+    tests: router.test.ts (8) + Controls.ui.test.tsx (4: nav order; capture / Esc / conflict cancel-swap-replace / clear / default / reload / restore defaults; fake Xbox + wheel capture, live pedal 48–50 %, steering sign + invert; Live Drive with K remap once per press, RT 25/50 %, wheel pedal 100 %, axis paddle once, unplug releases throttle)
+    browser (Chromium 158.0.8127.36, fake Gamepad API devices injected with addInitScript — NO real hardware in this container): keyboard-only remap Shift up → K (focus + Enter + K); LB conflict → Swap (Shift up LB, Shift down RB); wheel Axis 5 + / Axis 1 (pedal) / Axis 2 (pedal) / Axis 0 (steering) captured; steering preview 0.5 → +47, −0.5 → −47, 0.03 → 0, inverted 0.5 → −47; reload keeps K; Drive Manual: K held 0.8 s 1→2, LB held 2→3, wheel axis held 3→4, drift 0.2/0.4/0.45 → none; RT 0.25/0.5/1 → throttle 25/50/100 %; wheel pedal 25/50/100 % → 23/49/100 % (2 % captured dead zone); unplug with pedal down → 0 %; reconnect with paddle held → no shift; touch throttle 100 %, on-screen Shift up 4→5; 0 page errors
+
+checks:
+  npm run check (30ad8fa): PASS 41 files / 1,432 tests (typecheck, lint, build; chunk-size warning); git diff --check clean
+  stock stats / gaps: generate:stats and generate:gaps not needed (no catalog or stock-run change); stockStats test passes unchanged
+  sound (PR #14) kept: provider and voice untouched; Chromium, all 85 playable cars (VEHICLES), reload per car, Powertrain sound on, W 0.5 s → aria-pressed true and new audio nodes (createOscillator/BufferSource/BiquadFilter counted) 85/85, no warning toast, 0 page errors; tab-visibility mute unchanged
+  layout: 1133x744 all 85 cars paddles bottom ≤ 644 px, main gauge 253 px (Sound button in the bar)
+  owner calibrations: Lexus / Škoda specs untouched (stock stats byte-identical)
+
+remaining:
+  - real hardware: no Xbox controller or wheel and no desktop Chrome window/tab switching in this container. Owner check: Controls page → Controller/Wheel tabs → note the device id string, which axes the wheel's pedals and paddles move, bind and drive (expected: one shift per paddle press, partial pedal values); switch to another app/tab for ten minutes during a 200 km/h coast and compare with a foreground run
+  - PR #13 review findings (564bba8): hybrid axle-specific traction, Prius stepped controls, E 63 S wagon benchmark
+  - native iPad Safari layout check (from the earlier entry)
+```
