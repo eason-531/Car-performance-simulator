@@ -38,7 +38,7 @@ export function DriveView() {
     setVirtualFor(null);
   }
   const virtual = !!vs && virtualFor === spec.id;
-  const { snapshot: s, setPedal, releaseAll, shift, boost, reset, runSamples, toggleAutoDrive, setTraffic, setSeed, setRoad, changeLane, cruise } = useDriveSimulation(vehicle, mode, virtual);
+  const { snapshot: s, setPedal, releaseInputs, shift, boost, reset, runSamples, toggleAutoDrive, setTraffic, setSeed, setRoad, changeLane, cruise } = useDriveSimulation(vehicle, mode, virtual);
   const color = seriesColor(spec.colorSlot ?? 0);
   const rootRef = useRef<HTMLDivElement>(null);
   useDriveFit(rootRef);
@@ -121,9 +121,9 @@ export function DriveView() {
       if (k === 'arrowup' || k === 'w') setPedal('key', 'throttle', 0);
       else if (k === 'arrowdown' || k === 's') setPedal('key', 'brake', 0);
     };
-    // Losing focus or hiding the app releases every pedal (keys and touch) and stops Auto Drive and cruise;
-    // they have to be switched on again deliberately.
-    const blur = () => releaseAll();
+    // Losing focus or hiding the app releases every held pedal (keys and touch); Auto Drive and cruise
+    // keep running with the simulation, which carries on in the background.
+    const blur = () => releaseInputs();
     const visibility = () => {
       if (document.visibilityState === 'hidden') blur();
     };
@@ -137,7 +137,7 @@ export function DriveView() {
       window.removeEventListener('blur', blur);
       document.removeEventListener('visibilitychange', visibility);
     };
-  }, [setPedal, doShift, reset, app, mode, toggleAuto, releaseAll, lane, cruiseAction, pressBoost]);
+  }, [setPedal, doShift, reset, app, mode, toggleAuto, releaseInputs, lane, cruiseAction, pressBoost]);
 
   const dyno = useMemo(() => computeDyno(vehicle), [vehicle]);
   const dial = useMemo(() => speedDial(topSpeedKmh(vehicle)), [vehicle]);

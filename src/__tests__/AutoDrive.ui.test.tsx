@@ -37,17 +37,41 @@ describe('Auto Drive (UI)', () => {
     expect(isOn()).toBe(false);
   });
 
-  it('switches off on focus loss, reset and car change, and needs a deliberate restart', async () => {
+  it('keeps Auto Drive and cruise through focus loss and a hidden page, clearing held controls', async () => {
     renderApp();
+    // A held accelerator key, then Auto Drive on with a set speed as its cap.
+    fireEvent.keyDown(window, { key: 'w' });
     fireEvent.click(autoButton());
+    expect(isOn()).toBe(true);
     act(() => {
       window.dispatchEvent(new Event('blur'));
     });
-    expect(isOn()).toBe(false);
-    expect(screen.getByText('Off — the app lost focus')).toBeTruthy();
+    expect(isOn()).toBe(true);
+    expect(screen.queryByText('Off — the app lost focus')).toBeNull();
+    // The held key was released with the focus: the throttle slider follows Auto Drive, not the stale key.
+    expect(screen.getByRole('slider', { name: 'Throttle' }).closest('.drive__pedal-col')!.textContent).toContain('Auto Drive');
+    const hidden = Object.getOwnPropertyDescriptor(Document.prototype, 'visibilityState');
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    expect(isOn()).toBe(true);
+    if (hidden) Object.defineProperty(document, 'visibilityState', hidden);
+    else delete (document as unknown as Record<string, unknown>).visibilityState;
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'));
+      window.dispatchEvent(new Event('focus'));
+    });
     await frames();
+    expect(isOn()).toBe(true);
+    // A real brake input still cancels.
+    fireEvent.keyDown(window, { key: 's' });
     expect(isOn()).toBe(false);
+    fireEvent.keyUp(window, { key: 's' });
+  });
 
+  it('switches off on reset and car change, and needs a deliberate restart', async () => {
+    renderApp();
     fireEvent.keyDown(window, { key: 'a' });
     expect(isOn()).toBe(true);
     fireEvent.click(screen.getByRole('button', { name: 'Reset' }));
