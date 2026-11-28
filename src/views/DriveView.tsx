@@ -11,6 +11,8 @@ import { ShiftLights } from '../components/ShiftLights';
 import { CarSwitcher } from '../components/catalog/CarPicker';
 import { Badge, Button, Segmented, Toggle } from '../components/ui';
 import { useDriveFit } from '../hooks/useDriveFit';
+import type { DigitalAction } from '../input/actions';
+import { InputRouter, readPads } from '../input/gamepad';
 import { useDriveSimulation } from '../hooks/useDriveSimulation';
 import { STATUS, seriesColor } from '../lib/colors';
 import { fmt, fmtSeconds } from '../lib/format';
@@ -88,56 +90,101 @@ export function DriveView() {
     [mode, app, shift, showFlash],
   );
 
-  // Keyboard driving for iPad keyboards and desktops.
+  // Driving input from the keyboard, controllers and wheels, through the remappable named actions (Controls page).
+  const controls = app.controls;
+  const controlsRef = useRef(controls);
+  useEffect(() => {
+    controlsRef.current = controls;
+  });
+  const router = useMemo(() => new InputRouter(() => controlsRef.current), []);
+  const perform = useCallback(
+    (a: DigitalAction) => {
+      if (a === 'shiftUp') doShift(1);
+      else if (a === 'shiftDown') doShift(-1);
+      else if (a === 'shiftMode') app.setShiftMode(mode === 'auto' ? 'manual' : 'auto');
+      else if (a === 'reset') reset();
+      else if (a === 'autoDrive') toggleAuto();
+      else if (a === 'laneLeft') lane(-1);
+      else if (a === 'laneRight') lane(1);
+      else if (a === 'cruiseSet') cruiseAction('set');
+      else if (a === 'cruiseResume') cruiseAction('resume');
+      else if (a === 'cruiseCancel') cruiseAction('cancel');
+      else if (a === 'cruiseUp') cruiseAction('up');
+      else if (a === 'cruiseDown') cruiseAction('down');
+      else if (a === 'boost') pressBoost();
+    },
+    [doShift, app, mode, reset, toggleAuto, lane, cruiseAction, pressBoost],
+  );
+  const performRef = useRef(perform);
+  useEffect(() => {
+    performRef.current = perform;
+  });
+
   useEffect(() => {
     const isTyping = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement | null;
       return !!el && (el.tagName === 'INPUT' || el.tagName === 'SELECT' || el.tagName === 'TEXTAREA');
     };
+    const syncKeyPedals = () => {
+      const p = router.keyPedals();
+      setPedal('key', 'throttle', p.throttle);
+      setPedal('key', 'brake', p.brake);
+    };
     const down = (e: KeyboardEvent) => {
       // A focused pedal handles its own arrow keys (and marks them handled).
       if (e.defaultPrevented || isTyping(e) || e.metaKey || e.ctrlKey) return;
-      const k = e.key.toLowerCase();
-      if (k === 'arrowup' || k === 'w') setPedal('key', 'throttle', 1);
-      else if (k === 'arrowdown' || k === 's') setPedal('key', 'brake', 1);
-      else if (!e.repeat && (k === 'e' || k === 'arrowright')) doShift(1);
-      else if (!e.repeat && (k === 'q' || k === 'arrowleft')) doShift(-1);
-      else if (!e.repeat && k === 'm') app.setShiftMode(mode === 'auto' ? 'manual' : 'auto');
-      else if (!e.repeat && k === 'r') reset();
-      else if (!e.repeat && k === 'a') toggleAuto();
-      else if (!e.repeat && k === 'z') lane(-1);
-      else if (!e.repeat && k === 'x') lane(1);
-      else if (!e.repeat && k === 'c') cruiseAction('set');
-      else if (!e.repeat && k === 'v') cruiseAction('resume');
-      else if (!e.repeat && k === 'b') cruiseAction('cancel');
-      else if (!e.repeat && k === 'n') pressBoost();
-      else if (k === '+' || k === '=') cruiseAction('up');
-      else if (k === '-' || k === '_') cruiseAction('down');
-      else return;
+      const fired = router.keyDown(e.key.toLowerCase(), e.repeat);
+      if (fired === null) return;
+      syncKeyPedals();
+      for (const a of fired) performRef.current(a);
       e.preventDefault();
     };
     const up = (e: KeyboardEvent) => {
-      const k = e.key.toLowerCase();
-      if (k === 'arrowup' || k === 'w') setPedal('key', 'throttle', 0);
-      else if (k === 'arrowdown' || k === 's') setPedal('key', 'brake', 0);
+      if (router.keyUp(e.key.toLowerCase())) syncKeyPedals();
     };
-    // Losing focus or hiding the app releases every held pedal (keys and touch); Auto Drive and cruise
-    // keep running with the simulation, which carries on in the background.
-    const blur = () => releaseInputs();
+    // Losing focus or hiding the app releases every held pedal (keys, touch and controllers) and makes every
+    // held control wait for a fresh press; Auto Drive and cruise keep running with the simulation.
+    const blur = () => {
+      router.release();
+      releaseInputs();
+    };
     const visibility = () => {
       if (document.visibilityState === 'hidden') blur();
+    };
+    // Controllers and wheels: read once per frame while the page is shown (the browser only reports them then).
+    let raf = 0;
+    let last = { throttle: 0, brake: 0 };
+    const pollPads = () => {
+      raf = requestAnimationFrame(pollPads);
+      if (document.visibilityState === 'hidden') return;
+      const r = router.poll(readPads());
+      if (r.throttle !== last.throttle) setPedal('pad', 'throttle', r.throttle);
+      if (r.brake !== last.brake) setPedal('pad', 'brake', r.brake);
+      last = { throttle: r.throttle, brake: r.brake };
+      for (const a of r.pressed) performRef.current(a);
+    };
+    raf = requestAnimationFrame(pollPads);
+    // A controller or wheel that disconnects lets go of its pedals at once.
+    const disconnected = () => {
+      const r = router.poll(readPads());
+      setPedal('pad', 'throttle', r.throttle);
+      setPedal('pad', 'brake', r.brake);
+      last = { throttle: r.throttle, brake: r.brake };
     };
     window.addEventListener('keydown', down);
     window.addEventListener('keyup', up);
     window.addEventListener('blur', blur);
+    window.addEventListener('gamepaddisconnected', disconnected);
     document.addEventListener('visibilitychange', visibility);
     return () => {
+      cancelAnimationFrame(raf);
       window.removeEventListener('keydown', down);
       window.removeEventListener('keyup', up);
       window.removeEventListener('blur', blur);
+      window.removeEventListener('gamepaddisconnected', disconnected);
       document.removeEventListener('visibilitychange', visibility);
     };
-  }, [setPedal, doShift, reset, app, mode, toggleAuto, releaseInputs, lane, cruiseAction, pressBoost]);
+  }, [router, setPedal, releaseInputs]);
 
   const dyno = useMemo(() => computeDyno(vehicle), [vehicle]);
   const dial = useMemo(() => speedDial(topSpeedKmh(vehicle)), [vehicle]);

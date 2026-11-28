@@ -69,7 +69,8 @@ const BACKGROUND_TICK_MS = 250;
 /** Longest stretch of missed wall time that is still simulated, s; anything older is dropped. */
 export const MAX_CATCH_UP_S = 30 * 60;
 
-type InputSource = 'pointer' | 'key';
+/** Touch / on-screen pedals, keys, and controllers or wheels (analog). */
+export type InputSource = 'pointer' | 'key' | 'pad';
 
 function snapshotOf(loop: LiveDriveLoop): DriveSnapshot {
   const sim = loop.sim;
@@ -123,11 +124,11 @@ function snapshotOf(loop: LiveDriveLoop): DriveSnapshot {
  */
 export function useDriveSimulation(vehicle: SimVehicle, shiftMode: ShiftMode, virtualShift = false) {
   const loopRef = useRef<LiveDriveLoop | null>(null);
-  const targets = useRef({ pointer: { throttle: 0, brake: 0 }, key: { throttle: 0, brake: 0 } });
+  const targets = useRef({ pointer: { throttle: 0, brake: 0 }, key: { throttle: 0, brake: 0 }, pad: { throttle: 0, brake: 0 } });
 
   const driverTargets = () => {
     const t = targets.current;
-    return { throttle: Math.max(t.pointer.throttle, t.key.throttle), brake: Math.max(t.pointer.brake, t.key.brake) };
+    return { throttle: Math.max(t.pointer.throttle, t.key.throttle, t.pad.throttle), brake: Math.max(t.pointer.brake, t.key.brake, t.pad.brake) };
   };
 
   if (loopRef.current === null || loopRef.current.vehicle !== vehicle) {
@@ -176,7 +177,7 @@ export function useDriveSimulation(vehicle: SimVehicle, shiftMode: ShiftMode, vi
       clock.accrue(now());
       const current = loopRef.current!;
       const t = targets.current;
-      const driver = { throttle: Math.max(t.pointer.throttle, t.key.throttle), brake: Math.max(t.pointer.brake, t.key.brake) };
+      const driver = { throttle: Math.max(t.pointer.throttle, t.key.throttle, t.pad.throttle), brake: Math.max(t.pointer.brake, t.key.brake, t.pad.brake) };
       const { more } = clock.drain(() => current.step(driver), budgetMs, now);
       if (more && !continuing) {
         continuing = true;
@@ -227,7 +228,7 @@ export function useDriveSimulation(vehicle: SimVehicle, shiftMode: ShiftMode, vi
       const v = Math.min(1, Math.max(0, value));
       targets.current[source][pedal] = v;
       const t = targets.current;
-      loopRef.current!.setDriverInput({ throttle: Math.max(t.pointer.throttle, t.key.throttle), brake: Math.max(t.pointer.brake, t.key.brake) });
+      loopRef.current!.setDriverInput({ throttle: Math.max(t.pointer.throttle, t.key.throttle, t.pad.throttle), brake: Math.max(t.pointer.brake, t.key.brake, t.pad.brake) });
       // The brake cancels Auto Drive and cruise the moment it is touched, even for a tap shorter than a frame.
       if (pedal === 'brake' && v > BRAKE_CANCEL && loopRef.current!.automated) {
         loopRef.current!.disengage('brake');
@@ -245,7 +246,7 @@ export function useDriveSimulation(vehicle: SimVehicle, shiftMode: ShiftMode, vi
    */
   const releaseInputs = useCallback(() => {
     const t = targets.current;
-    t.pointer.throttle = t.pointer.brake = t.key.throttle = t.key.brake = 0;
+    t.pointer.throttle = t.pointer.brake = t.key.throttle = t.key.brake = t.pad.throttle = t.pad.brake = 0;
     loopRef.current!.setDriverInput({ throttle: 0, brake: 0 });
     refresh();
   }, [refresh]);
