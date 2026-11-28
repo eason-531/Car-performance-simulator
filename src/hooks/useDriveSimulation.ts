@@ -13,12 +13,14 @@ import {
 import { defaultRoad, type RoadSettings, type TrafficMode } from '../assist/road';
 import { FIXED_DT } from '../physics/constants';
 import type { LiveTimerView } from '../physics/liveTimer';
+import { SimClock } from './simClock';
 import type { TraceSample } from '../physics/runners';
 import type { ShiftRequestResult } from '../physics/simulator';
 import type { CouplingState, ShiftMode, SimVehicle } from '../physics/types';
 import { msToKmh } from '../physics/units';
 
 export interface DriveSnapshot {
+  vehicleId: string;
   speedKmh: number;
   rpm: number;
   gear: number;
@@ -45,6 +47,7 @@ export interface DriveSnapshot {
   launchPrimed: boolean;
   /** Simulated stepped gearbox switched on but paused while a boost runs. */
   virtualSuspended: boolean;
+  virtualShiftActive: boolean;
   distanceM: number;
   /** Auto Hold is keeping the car stationary until the throttle is pressed. */
   autoHold: boolean;
@@ -57,14 +60,23 @@ export interface DriveSnapshot {
   traffic: TrafficView;
 }
 
-const MAX_FRAME_S = 0.1;
+/** Simulation work per animation frame, ms (the rest of a 60 Hz frame is left to rendering). */
+const FRAME_BUDGET_MS = 8;
+/** Simulation work per background, catch-up or lifecycle task, ms (keeps each task short). */
+const TASK_BUDGET_MS = 25;
+/** Background timer period, ms. Chrome throttles it to about once a second, or once a minute in long-hidden tabs. */
+const BACKGROUND_TICK_MS = 250;
+/** Longest stretch of missed wall time that is still simulated, s; anything older is dropped. */
+export const MAX_CATCH_UP_S = 30 * 60;
 
-type InputSource = 'pointer' | 'key';
+/** Touch / on-screen pedals, keys, and controllers or wheels (analog). */
+export type InputSource = 'pointer' | 'key' | 'pad';
 
 function snapshotOf(loop: LiveDriveLoop): DriveSnapshot {
   const sim = loop.sim;
   const s = sim.state;
   return {
+    vehicleId: loop.vehicle.id,
     speedKmh: msToKmh(s.speed),
     rpm: s.engineRpm,
     gear: s.gear,
@@ -87,6 +99,7 @@ function snapshotOf(loop: LiveDriveLoop): DriveSnapshot {
     boostRecoveryS: s.boostRecoveryS,
     launchPrimed: s.launchPrimed,
     virtualSuspended: sim.virtualShiftSuspended,
+    virtualShiftActive: sim.virtualShift && !sim.virtualShiftSuspended,
     distanceM: s.distance,
     autoHold: loop.hold,
     timer: loop.timer.view,
@@ -99,34 +112,41 @@ function snapshotOf(loop: LiveDriveLoop): DriveSnapshot {
 }
 
 /**
- * Real-time driving loop. Rendering runs on requestAnimationFrame, but the
- * physics always advances in FIXED_DT steps through a time accumulator, so
- * the simulation is identical at 30, 60 or 120 Hz. Each step goes through
- * `LiveDriveLoop`: driver pedals (or the winning Auto Drive request), pedal
- * smoothing, Auto Hold, the vehicle simulator, the live timer and traffic.
+ * Real-time driving loop. The physics advances in FIXED_DT steps against the
+ * wall clock (SimClock), independently of rendering: animation frames,
+ * a background timer, continuation tasks and page lifecycle events all drain
+ * the same time account, so a throttled, hidden or frozen tab still advances
+ * by exactly the time that passed (in bounded chunks) and nothing is counted
+ * twice. Each step goes through `LiveDriveLoop`: driver pedals (or the winning
+ * Auto Drive / cruise request), pedal smoothing, Auto Hold, the vehicle
+ * simulator, the live timer and traffic. Rendering reads the latest state on
+ * each frame.
  */
 export function useDriveSimulation(vehicle: SimVehicle, shiftMode: ShiftMode, virtualShift = false) {
   const loopRef = useRef<LiveDriveLoop | null>(null);
-  const targets = useRef({ pointer: { throttle: 0, brake: 0 }, key: { throttle: 0, brake: 0 } });
+  const targets = useRef({ pointer: { throttle: 0, brake: 0 }, key: { throttle: 0, brake: 0 }, pad: { throttle: 0, brake: 0 } });
 
   const driverTargets = () => {
     const t = targets.current;
-    return { throttle: Math.max(t.pointer.throttle, t.key.throttle), brake: Math.max(t.pointer.brake, t.key.brake) };
+    return { throttle: Math.max(t.pointer.throttle, t.key.throttle, t.pad.throttle), brake: Math.max(t.pointer.brake, t.key.brake, t.pad.brake) };
   };
 
   if (loopRef.current === null || loopRef.current.vehicle !== vehicle) {
     const prev = loopRef.current;
     // A new car (or tuning) starts a new session: Auto Drive and cruise are off, the set speed is cleared.
     const setting = prev ? prev.trafficSetting : { mode: 'off' as const, seed: DEFAULT_TRAFFIC_SEED, road: defaultRoad() };
+    // The new session starts from the pedals the driver is holding now, so a brake held across the change
+    // refuses Auto Drive, SET and RESUME before the first step (not only after the next frame).
+    const driver = driverTargets();
     const next = new LiveDriveLoop(vehicle, shiftMode, {
       trafficMode: setting.mode,
       seed: setting.seed,
       road: setting.road,
       disengaged: prev?.automated ? 'vehicle' : undefined,
+      driver,
     });
     if (prev) {
       // Keep what the driver's feet are doing, never automated requests.
-      const driver = driverTargets();
       next.applied.throttle = prev.automated ? Math.min(prev.applied.throttle, driver.throttle) : prev.applied.throttle;
       next.applied.brake = prev.automated ? Math.min(prev.applied.brake, driver.brake) : prev.applied.brake;
     }
@@ -140,24 +160,67 @@ export function useDriveSimulation(vehicle: SimVehicle, shiftMode: ShiftMode, vi
   const [snapshot, setSnapshot] = useState<DriveSnapshot>(() => snapshotOf(loop));
   const refresh = useCallback(() => setSnapshot(snapshotOf(loopRef.current!)), []);
 
+  const clockRef = useRef<SimClock | null>(null);
+  if (clockRef.current === null) clockRef.current = new SimClock({ stepS: FIXED_DT, maxOwedS: MAX_CATCH_UP_S });
+
   useEffect(() => {
+    const clock = clockRef.current!;
+    const now = () => performance.now();
+    let disposed = false;
     let raf = 0;
-    let last = performance.now();
-    let acc = 0;
-    const tick = (now: number) => {
-      acc += Math.min(MAX_FRAME_S, Math.max(0, (now - last) / 1000));
-      last = now;
+    let continuing = false;
+    clock.accrue(now());
+    const channel = typeof MessageChannel !== 'undefined' ? new MessageChannel() : null;
+    // Advance the simulation by the wall time owed, within a budget; keep going in a follow-up task if needed.
+    const work = (budgetMs: number) => {
+      if (disposed) return;
+      clock.accrue(now());
       const current = loopRef.current!;
       const t = targets.current;
-      const driver = { throttle: Math.max(t.pointer.throttle, t.key.throttle), brake: Math.max(t.pointer.brake, t.key.brake) };
-      const steps = Math.floor(acc / FIXED_DT + 1e-9);
-      acc -= steps * FIXED_DT;
-      for (let i = 0; i < steps; i++) current.step(driver);
-      setSnapshot(snapshotOf(current));
-      raf = requestAnimationFrame(tick);
+      const driver = { throttle: Math.max(t.pointer.throttle, t.key.throttle, t.pad.throttle), brake: Math.max(t.pointer.brake, t.key.brake, t.pad.brake) };
+      const { more } = clock.drain(() => current.step(driver), budgetMs, now);
+      if (more && !continuing) {
+        continuing = true;
+        if (channel) channel.port2.postMessage(0);
+        else setTimeout(onContinue, 0);
+      }
     };
-    raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
+    const onContinue = () => {
+      continuing = false;
+      work(TASK_BUDGET_MS);
+    };
+    if (channel) channel.port1.onmessage = onContinue;
+    const frame = () => {
+      work(FRAME_BUDGET_MS);
+      setSnapshot(snapshotOf(loopRef.current!));
+      raf = requestAnimationFrame(frame);
+    };
+    raf = requestAnimationFrame(frame);
+    // Animation frames stop in a hidden tab; this keeps the simulation going (throttled by the browser).
+    const timer = setInterval(() => work(TASK_BUDGET_MS), BACKGROUND_TICK_MS);
+    // Back in view, unfrozen or refocused: bring the simulation up to date and show it at once.
+    const wake = () => {
+      work(TASK_BUDGET_MS);
+      setSnapshot(snapshotOf(loopRef.current!));
+    };
+    document.addEventListener('visibilitychange', wake);
+    document.addEventListener('resume', wake);
+    window.addEventListener('pageshow', wake);
+    window.addEventListener('focus', wake);
+    return () => {
+      disposed = true;
+      cancelAnimationFrame(raf);
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', wake);
+      document.removeEventListener('resume', wake);
+      window.removeEventListener('pageshow', wake);
+      window.removeEventListener('focus', wake);
+      if (channel) {
+        channel.port1.onmessage = null;
+        channel.port1.close();
+        channel.port2.close();
+      }
+    };
   }, []);
 
   const setPedal = useCallback(
@@ -165,7 +228,7 @@ export function useDriveSimulation(vehicle: SimVehicle, shiftMode: ShiftMode, vi
       const v = Math.min(1, Math.max(0, value));
       targets.current[source][pedal] = v;
       const t = targets.current;
-      loopRef.current!.setDriverInput({ throttle: Math.max(t.pointer.throttle, t.key.throttle), brake: Math.max(t.pointer.brake, t.key.brake) });
+      loopRef.current!.setDriverInput({ throttle: Math.max(t.pointer.throttle, t.key.throttle, t.pad.throttle), brake: Math.max(t.pointer.brake, t.key.brake, t.pad.brake) });
       // The brake cancels Auto Drive and cruise the moment it is touched, even for a tap shorter than a frame.
       if (pedal === 'brake' && v > BRAKE_CANCEL && loopRef.current!.automated) {
         loopRef.current!.disengage('brake');
@@ -175,12 +238,16 @@ export function useDriveSimulation(vehicle: SimVehicle, shiftMode: ShiftMode, vi
     [refresh],
   );
 
-  /** Focus lost or app hidden: release every pedal command (keys, touch and focused-pedal keys) and stop automation. */
-  const releaseAll = useCallback(() => {
+  /**
+   * Focus lost or app hidden: release every held manual control (keys, touch, focused-pedal keys and
+   * controllers) so nothing stale drives on while the page is away. Auto Drive and cruise stay as they
+   * are: the simulation keeps running in the background and normal conditions (the brake, an explicit
+   * cancel) still switch them off.
+   */
+  const releaseInputs = useCallback(() => {
     const t = targets.current;
-    t.pointer.throttle = t.pointer.brake = t.key.throttle = t.key.brake = 0;
+    t.pointer.throttle = t.pointer.brake = t.key.throttle = t.key.brake = t.pad.throttle = t.pad.brake = 0;
     loopRef.current!.setDriverInput({ throttle: 0, brake: 0 });
-    loopRef.current!.disengage('focus');
     refresh();
   }, [refresh]);
 
@@ -259,5 +326,5 @@ export function useDriveSimulation(vehicle: SimVehicle, shiftMode: ShiftMode, vi
 
   const runSamples = useCallback((): readonly TraceSample[] => loopRef.current!.timer.samples, []);
 
-  return { snapshot, setPedal, releaseAll, shift, boost, reset, runSamples, setAutoDrive, toggleAutoDrive, setTraffic, setSeed, setRoad, changeLane, cruise };
+  return { snapshot, setPedal, releaseInputs, shift, boost, reset, runSamples, setAutoDrive, toggleAutoDrive, setTraffic, setSeed, setRoad, changeLane, cruise };
 }

@@ -1,6 +1,8 @@
 import { useEffect, useState, type ComponentType } from 'react';
+import { PowertrainAudioProvider } from './audio/PowertrainAudio';
 import { Icon, type IconName } from './components/Icon';
 import { useApp } from './state/AppState';
+import { ControlsView } from './views/ControlsView';
 import { DragRaceView } from './views/DragRaceView';
 import { DriveView } from './views/DriveView';
 import { DynoView } from './views/DynoView';
@@ -9,7 +11,7 @@ import { ResultsView } from './views/ResultsView';
 import { TestsView } from './views/TestsView';
 import { TuningView } from './views/TuningView';
 
-export type ViewId = 'drive' | 'tests' | 'drag' | 'dyno' | 'tuning' | 'results' | 'garage';
+export type ViewId = 'drive' | 'tests' | 'drag' | 'dyno' | 'tuning' | 'results' | 'controls' | 'garage';
 
 interface ViewDef {
   id: ViewId;
@@ -27,6 +29,7 @@ export const VIEWS: readonly ViewDef[] = [
   { id: 'dyno', label: 'Dyno', title: 'Dyno', description: 'Power, torque and boost versus rpm', icon: 'dyno', component: DynoView },
   { id: 'tuning', label: 'Tuning', title: 'Tuning', description: 'ECU, tires, weight and model parameters', icon: 'tuning', component: TuningView },
   { id: 'results', label: 'Results', title: 'Saved results', description: 'Stored on this device — compare runs side by side', icon: 'results', component: ResultsView },
+  { id: 'controls', label: 'Controls', title: 'Controls', description: 'Keyboard, controller and wheel bindings for driving', icon: 'controls', component: ControlsView },
   { id: 'garage', label: 'Garage', title: 'Garage', description: 'My Garage, the full car catalog, specifications and sources', icon: 'garage', component: GarageView },
 ];
 
@@ -89,7 +92,9 @@ export function App() {
             <p className="main__desc">{current.description}</p>
           </div>
         </header>
-        <View key={current.id} />
+        <PowertrainAudioProvider>
+          <View key={current.id} />
+        </PowertrainAudioProvider>
       </main>
 
       <div className="toasts" role="status" aria-live="polite">

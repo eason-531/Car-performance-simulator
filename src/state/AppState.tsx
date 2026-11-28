@@ -1,3 +1,4 @@
+import { loadBindings, persistBindings, type ControlBindings } from '../input/bindings';
 import { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react';
 import { CATALOG, OWNER_IDS } from '../data/catalog';
 import type { CatalogEntry } from '../data/catalog/types';
@@ -83,6 +84,9 @@ export interface AppContextValue {
   clearResults(): void;
   toasts: Toast[];
   notify(message: string, tone?: Toast['tone']): void;
+  /** Keyboard, controller and wheel bindings for the driving actions (stored separately from settings). */
+  controls: ControlBindings;
+  setControls(controls: ControlBindings): void;
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
@@ -94,6 +98,14 @@ export function AppProvider({ children, store }: { children: ReactNode; store?: 
     results: loadResults(kv),
   }));
   const [persistent, setPersistent] = useState(true);
+  const [controls, setControlsState] = useState<ControlBindings>(() => loadBindings(kv));
+  const setControls = useCallback(
+    (next: ControlBindings) => {
+      setControlsState(next);
+      persistBindings(kv, next);
+    },
+    [kv],
+  );
 
   useEffect(() => {
     setPersistent(persistSettings(kv, state.settings));
@@ -162,8 +174,10 @@ export function AppProvider({ children, store }: { children: ReactNode; store?: 
       clearResults: () => dispatch({ type: 'clearResults' }),
       toasts,
       notify,
+      controls,
+      setControls,
     };
-  }, [state, persistent, simVehicle, toasts, notify]);
+  }, [state, persistent, simVehicle, toasts, notify, controls, setControls]);
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
 }

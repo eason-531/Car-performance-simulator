@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { PowertrainSound, SoundButton } from '../audio/PowertrainAudio';
 import type { AutoDriveView, CruiseView, DisengageReason, TrafficView } from '../assist/liveDrive';
-import { AssistBar, CruisePanel, LaneButton } from '../components/DriveAssist';
+import { AssistBar, AutoDriveToggle, CruisePanel, LaneButton } from '../components/DriveAssist';
 import { ArcGauge, type GaugeZone } from '../components/ArcGauge';
 import { Icon } from '../components/Icon';
 import { Paddle } from '../components/Paddle';
@@ -9,6 +10,9 @@ import { RoadView } from '../components/RoadView';
 import { ShiftLights } from '../components/ShiftLights';
 import { CarSwitcher } from '../components/catalog/CarPicker';
 import { Badge, Button, Segmented, Toggle } from '../components/ui';
+import { useDriveFit } from '../hooks/useDriveFit';
+import type { DigitalAction } from '../input/actions';
+import { InputRouter, readPads } from '../input/gamepad';
 import { useDriveSimulation } from '../hooks/useDriveSimulation';
 import { STATUS, seriesColor } from '../lib/colors';
 import { fmt, fmtSeconds } from '../lib/format';
@@ -36,8 +40,10 @@ export function DriveView() {
     setVirtualFor(null);
   }
   const virtual = !!vs && virtualFor === spec.id;
-  const { snapshot: s, setPedal, releaseAll, shift, boost, reset, runSamples, toggleAutoDrive, setTraffic, setSeed, setRoad, changeLane, cruise } = useDriveSimulation(vehicle, mode, virtual);
+  const { snapshot: s, setPedal, releaseInputs, shift, boost, reset, runSamples, toggleAutoDrive, setTraffic, setSeed, setRoad, changeLane, cruise } = useDriveSimulation(vehicle, mode, virtual);
   const color = seriesColor(spec.colorSlot ?? 0);
+  const rootRef = useRef<HTMLDivElement>(null);
+  useDriveFit(rootRef);
   const [flash, setFlash] = useState<string | null>(null);
   const flashTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -84,56 +90,101 @@ export function DriveView() {
     [mode, app, shift, showFlash],
   );
 
-  // Keyboard driving for iPad keyboards and desktops.
+  // Driving input from the keyboard, controllers and wheels, through the remappable named actions (Controls page).
+  const controls = app.controls;
+  const controlsRef = useRef(controls);
+  useEffect(() => {
+    controlsRef.current = controls;
+  });
+  const router = useMemo(() => new InputRouter(() => controlsRef.current), []);
+  const perform = useCallback(
+    (a: DigitalAction) => {
+      if (a === 'shiftUp') doShift(1);
+      else if (a === 'shiftDown') doShift(-1);
+      else if (a === 'shiftMode') app.setShiftMode(mode === 'auto' ? 'manual' : 'auto');
+      else if (a === 'reset') reset();
+      else if (a === 'autoDrive') toggleAuto();
+      else if (a === 'laneLeft') lane(-1);
+      else if (a === 'laneRight') lane(1);
+      else if (a === 'cruiseSet') cruiseAction('set');
+      else if (a === 'cruiseResume') cruiseAction('resume');
+      else if (a === 'cruiseCancel') cruiseAction('cancel');
+      else if (a === 'cruiseUp') cruiseAction('up');
+      else if (a === 'cruiseDown') cruiseAction('down');
+      else if (a === 'boost') pressBoost();
+    },
+    [doShift, app, mode, reset, toggleAuto, lane, cruiseAction, pressBoost],
+  );
+  const performRef = useRef(perform);
+  useEffect(() => {
+    performRef.current = perform;
+  });
+
   useEffect(() => {
     const isTyping = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement | null;
       return !!el && (el.tagName === 'INPUT' || el.tagName === 'SELECT' || el.tagName === 'TEXTAREA');
     };
+    const syncKeyPedals = () => {
+      const p = router.keyPedals();
+      setPedal('key', 'throttle', p.throttle);
+      setPedal('key', 'brake', p.brake);
+    };
     const down = (e: KeyboardEvent) => {
       // A focused pedal handles its own arrow keys (and marks them handled).
       if (e.defaultPrevented || isTyping(e) || e.metaKey || e.ctrlKey) return;
-      const k = e.key.toLowerCase();
-      if (k === 'arrowup' || k === 'w') setPedal('key', 'throttle', 1);
-      else if (k === 'arrowdown' || k === 's') setPedal('key', 'brake', 1);
-      else if (!e.repeat && (k === 'e' || k === 'arrowright')) doShift(1);
-      else if (!e.repeat && (k === 'q' || k === 'arrowleft')) doShift(-1);
-      else if (!e.repeat && k === 'm') app.setShiftMode(mode === 'auto' ? 'manual' : 'auto');
-      else if (!e.repeat && k === 'r') reset();
-      else if (!e.repeat && k === 'a') toggleAuto();
-      else if (!e.repeat && k === 'z') lane(-1);
-      else if (!e.repeat && k === 'x') lane(1);
-      else if (!e.repeat && k === 'c') cruiseAction('set');
-      else if (!e.repeat && k === 'v') cruiseAction('resume');
-      else if (!e.repeat && k === 'b') cruiseAction('cancel');
-      else if (!e.repeat && k === 'n') pressBoost();
-      else if (k === '+' || k === '=') cruiseAction('up');
-      else if (k === '-' || k === '_') cruiseAction('down');
-      else return;
+      const fired = router.keyDown(e.key.toLowerCase(), e.repeat);
+      if (fired === null) return;
+      syncKeyPedals();
+      for (const a of fired) performRef.current(a);
       e.preventDefault();
     };
     const up = (e: KeyboardEvent) => {
-      const k = e.key.toLowerCase();
-      if (k === 'arrowup' || k === 'w') setPedal('key', 'throttle', 0);
-      else if (k === 'arrowdown' || k === 's') setPedal('key', 'brake', 0);
+      if (router.keyUp(e.key.toLowerCase())) syncKeyPedals();
     };
-    // Losing focus or hiding the app releases every pedal (keys and touch) and stops Auto Drive and cruise;
-    // they have to be switched on again deliberately.
-    const blur = () => releaseAll();
+    // Losing focus or hiding the app releases every held pedal (keys, touch and controllers) and makes every
+    // held control wait for a fresh press; Auto Drive and cruise keep running with the simulation.
+    const blur = () => {
+      router.release();
+      releaseInputs();
+    };
     const visibility = () => {
       if (document.visibilityState === 'hidden') blur();
+    };
+    // Controllers and wheels: read once per frame while the page is shown (the browser only reports them then).
+    let raf = 0;
+    let last = { throttle: 0, brake: 0 };
+    const pollPads = () => {
+      raf = requestAnimationFrame(pollPads);
+      if (document.visibilityState === 'hidden') return;
+      const r = router.poll(readPads());
+      if (r.throttle !== last.throttle) setPedal('pad', 'throttle', r.throttle);
+      if (r.brake !== last.brake) setPedal('pad', 'brake', r.brake);
+      last = { throttle: r.throttle, brake: r.brake };
+      for (const a of r.pressed) performRef.current(a);
+    };
+    raf = requestAnimationFrame(pollPads);
+    // A controller or wheel that disconnects lets go of its pedals at once.
+    const disconnected = () => {
+      const r = router.poll(readPads());
+      setPedal('pad', 'throttle', r.throttle);
+      setPedal('pad', 'brake', r.brake);
+      last = { throttle: r.throttle, brake: r.brake };
     };
     window.addEventListener('keydown', down);
     window.addEventListener('keyup', up);
     window.addEventListener('blur', blur);
+    window.addEventListener('gamepaddisconnected', disconnected);
     document.addEventListener('visibilitychange', visibility);
     return () => {
+      cancelAnimationFrame(raf);
       window.removeEventListener('keydown', down);
       window.removeEventListener('keyup', up);
       window.removeEventListener('blur', blur);
+      window.removeEventListener('gamepaddisconnected', disconnected);
       document.removeEventListener('visibilitychange', visibility);
     };
-  }, [setPedal, doShift, reset, app, mode, toggleAuto, releaseAll, lane, cruiseAction, pressBoost]);
+  }, [router, setPedal, releaseInputs]);
 
   const dyno = useMemo(() => computeDyno(vehicle), [vehicle]);
   const dial = useMemo(() => speedDial(topSpeedKmh(vehicle)), [vehicle]);
@@ -202,7 +253,15 @@ export function DriveView() {
   ) : null;
 
   return (
-    <div className="view drive">
+    <div className="view drive" ref={rootRef}>
+      <PowertrainSound
+        spec={spec}
+        virtualShift={s.virtualShiftActive}
+        frame={s.vehicleId === spec.id ? {
+          rpm: s.rpm, throttle: s.throttle, boostBar: s.boostBar, gear: s.gear,
+          shifting: s.shifting, clutchOpen: s.clutchOpen, fuelCut: s.fuelCut, powerKw: s.motorPowerKw,
+        } : null}
+      />
       <div className="view__bar">
         <CarSwitcher value={spec.id} onChange={app.setActiveVehicle} label="Active car" />
         <div className="view__bar-actions">
@@ -230,6 +289,7 @@ export function DriveView() {
           <Button icon="reset" onClick={reset}>
             Reset
           </Button>
+          <SoundButton />
         </div>
       </div>
 
@@ -349,23 +409,24 @@ export function DriveView() {
       </div>
 
       <RoadView distanceM={s.distanceM} speedKmh={s.speedKmh} timeS={s.timeS} color={color} traffic={s.traffic} auto={auto} lane={s.lane} />
-      <p className={`drive__assist-note drive__assist-note--${status.tone}`}>
-        <strong role="status">{status.title}</strong>
-        <span>{status.detail}</span>
+      {/*
+        One fixed-height row under the road: lane buttons at the edges and the
+        Auto Drive / cruise status between them. The status is clamped to two
+        lines (full text in the tooltip), so a status change never moves the
+        paddles and pedals below it.
+      */}
+      <div className="drive__roadbar">
+        <LaneButton direction={-1} onPress={() => lane(-1)} changing={s.lane.signal < 0} />
+        <AutoDriveToggle auto={auto} onToggle={toggleAuto} />
+        <p className={`drive__assist-note drive__assist-note--${status.tone}`} title={`${status.title}. ${status.detail}`}>
+          <strong role="status">{status.title}</strong> <span>{status.detail}</span>
+        </p>
         <span className="drive__odo">{fmt(s.distanceM / 1000, 2)} km</span>
-      </p>
-      <AssistBar
-        auto={auto}
-        traffic={s.traffic}
-        onToggleAuto={toggleAuto}
-        onTraffic={(m) => setTraffic(m)}
-        onReroll={() => setSeed(1 + Math.floor(Math.random() * 9999))}
-        onRoad={setRoad}
-      />
+        <LaneButton direction={1} onPress={() => lane(1)} changing={s.lane.signal > 0} />
+      </div>
 
       <div className="drive__controls">
         <div className="drive__pedal-col">
-          <LaneButton direction={-1} onPress={() => lane(-1)} changing={s.lane.signal < 0} />
           <Pedal kind="brake" value={s.brake} onChange={(v) => setPedal('pointer', 'brake', v)} keyHint={automated ? 'Cancels' : '↓ / S'} />
         </div>
 
@@ -389,29 +450,38 @@ export function DriveView() {
           {boostControl && !singleSpeed && boostControl}
 
           <CruisePanel cruise={s.cruise} onAction={cruiseAction} />
-
-          <div className="timer panel">
-            <div className="timer__head">
-              <span className="timer__title">Performance timer</span>
-              <Badge tone={timer.status === 'running' ? 'good' : timer.armed ? 'reported' : 'neutral'}>
-                {timer.status === 'running' ? 'Recording' : timer.armed ? 'Armed — launch' : 'Stop to arm'}
-              </Badge>
-            </div>
-            <div className="timer__grid">
-              <TimerCell label="0–100" value={fmtSeconds(m.zeroTo100KmhS)} />
-              <TimerCell label="0–200" value={fmtSeconds(m.zeroTo200KmhS)} />
-              <TimerCell label="¼ mile" value={fmtSeconds(m.quarterMileS)} />
-              <TimerCell label="Elapsed" value={fmtSeconds(timer.elapsedS, 1)} />
-            </div>
-            <Button icon="save" variant="primary" onClick={saveRun} disabled={!canSave} className="timer__save">
-              Save run
-            </Button>
-          </div>
         </div>
 
         <div className="drive__pedal-col">
-          <LaneButton direction={1} onPress={() => lane(1)} changing={s.lane.signal > 0} />
           <Pedal kind="throttle" value={s.throttle} onChange={(v) => setPedal('pointer', 'throttle', v)} keyHint={auto.engaged ? 'Auto Drive' : s.cruise.state === 'cruise' ? 'Cruise' : '↑ / W'} />
+        </div>
+      </div>
+
+      {/* Setup and results under the driving controls, so they never push the paddles or pedals out of view. */}
+      <div className="drive__lower">
+        <AssistBar
+          traffic={s.traffic}
+          onTraffic={(m) => setTraffic(m)}
+          onReroll={() => setSeed(1 + Math.floor(Math.random() * 9999))}
+          onRoad={setRoad}
+        />
+
+        <div className="timer panel">
+          <div className="timer__head">
+            <span className="timer__title">Performance timer</span>
+            <Badge tone={timer.status === 'running' ? 'good' : timer.armed ? 'reported' : 'neutral'}>
+              {timer.status === 'running' ? 'Recording' : timer.armed ? 'Armed — launch' : 'Stop to arm'}
+            </Badge>
+          </div>
+          <div className="timer__grid">
+            <TimerCell label="0–100" value={fmtSeconds(m.zeroTo100KmhS)} />
+            <TimerCell label="0–200" value={fmtSeconds(m.zeroTo200KmhS)} />
+            <TimerCell label="¼ mile" value={fmtSeconds(m.quarterMileS)} />
+            <TimerCell label="Elapsed" value={fmtSeconds(timer.elapsedS, 1)} />
+          </div>
+          <Button icon="save" variant="primary" onClick={saveRun} disabled={!canSave} className="timer__save">
+            Save run
+          </Button>
         </div>
       </div>
 

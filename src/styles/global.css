@@ -1214,10 +1214,10 @@ small {
 
 .drive__cluster {
   display: grid;
-  grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.15fr) minmax(0, 0.8fr) minmax(200px, 0.85fr);
+  grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.1fr) minmax(0, 0.85fr) minmax(168px, 0.72fr);
   align-items: center;
-  gap: 18px;
-  padding: 16px 22px;
+  gap: 14px;
+  padding: 14px 16px;
 }
 
 .drive__gauge {
@@ -1228,12 +1228,53 @@ small {
   min-width: 0;
 }
 
+/*
+ * Gauge size: the column width, the pre-Auto Drive proportions (34 / 28 % of
+ * the viewport height) and, on short landscape screens, the height left by
+ * everything else stacked from the top of the page to the bottom of the
+ * driving controls (--drive-stack: measured by useDriveFit, 480 px until then).
+ * svh is the viewport with the browser toolbars shown (iPad Safari), so the
+ * gauges, both paddles and the pedals share one screen whatever the toolbar
+ * state; vh is the fallback.
+ */
+.drive {
+  --drive-stack: 480px;
+}
+
 .drive__gauge--main .gauge {
-  max-width: min(340px, 27vh);
+  max-width: min(340px, 34vh);
+  max-width: min(340px, 34svh);
 }
 
 .drive__gauge--side .gauge {
-  max-width: min(240px, 22vh);
+  max-width: min(240px, 28vh);
+  max-width: min(240px, 28svh);
+}
+
+@media (orientation: landscape) and (min-width: 900px) and (max-height: 900px) {
+  .drive__gauge--main .gauge {
+    max-width: max(190px, min(340px, 34vh, 100vh - var(--drive-stack) - env(safe-area-inset-bottom, 0px)));
+    max-width: max(190px, min(340px, 34svh, 100svh - var(--drive-stack) - env(safe-area-inset-bottom, 0px)));
+  }
+  .drive__gauge--side .gauge {
+    max-width: max(155px, min(240px, 28vh, 0.82 * (100vh - var(--drive-stack) - env(safe-area-inset-bottom, 0px))));
+    max-width: max(155px, min(240px, 28svh, 0.82 * (100svh - var(--drive-stack) - env(safe-area-inset-bottom, 0px))));
+  }
+  .drive .pedal {
+    min-height: clamp(150px, 22vh, 220px);
+    min-height: clamp(150px, 22svh, 220px);
+  }
+  /* One bar row: the car chips shrink and scroll sideways instead of wrapping the bar onto a second row. */
+  .drive .view__bar {
+    flex-wrap: nowrap;
+  }
+  .drive .view__bar .car-switcher {
+    flex: 1 1 auto;
+  }
+  .drive .view__bar-actions {
+    flex: none;
+    flex-wrap: nowrap;
+  }
 }
 
 .drive__gauge-title {
@@ -1272,7 +1313,7 @@ small {
 .drive__telemetry {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
 }
 
 .telemetry-row {
@@ -1292,9 +1333,13 @@ small {
 }
 
 .telemetry-row__value {
+  /* Fixed width: a changing reading never re-wraps its label (which would move everything below the cluster). */
+  min-width: 5.2em;
+  font-variant-numeric: tabular-nums;
   font-weight: 700;
   font-size: 17px;
   text-align: right;
+  white-space: nowrap;
 }
 
 .gbar {
@@ -1326,8 +1371,8 @@ small {
 
 .lights {
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
-  gap: 6px;
+  grid-template-columns: repeat(auto-fit, minmax(28px, 1fr));
+  gap: 5px;
 }
 
 .light {
@@ -1339,9 +1384,9 @@ small {
   background: var(--surface-2);
   border: 1px solid var(--border);
   color: #4a4f57;
-  font-size: 11px;
+  font-size: 10px;
   font-weight: 800;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.03em;
   transition: all 80ms;
 }
 
@@ -1370,7 +1415,6 @@ small {
   flex-wrap: wrap;
   align-items: center;
   gap: 8px 12px;
-  margin-top: -6px;
 }
 
 .assist-bar__group {
@@ -1380,8 +1424,8 @@ small {
   gap: 6px;
 }
 
-.assist-bar .assist__toggle {
-  min-width: 168px;
+.drive__roadbar .assist__toggle {
+  min-width: 150px;
 }
 
 .assist__toggle {
@@ -1424,6 +1468,8 @@ small {
 }
 
 .assist__state {
+  min-width: 2.4em;
+  text-align: right;
   font-size: 12px;
   font-weight: 800;
   letter-spacing: 0.06em;
@@ -1669,20 +1715,69 @@ small {
   color: var(--good-text);
 }
 
-.drive__odo {
-  margin-left: auto;
-  font-weight: 700;
-  color: var(--text-muted);
+.drive__roadbar {
+  display: grid;
+  grid-template-columns: minmax(84px, auto) auto minmax(0, 1fr) auto minmax(84px, auto);
+  grid-template-areas: 'lane-l auto note odo lane-r';
+  align-items: center;
+  gap: 10px;
+  margin-top: -4px;
 }
 
-.drive__assist-note {
+.drive__roadbar .lane-btn--left {
+  grid-area: lane-l;
+}
+
+.drive__roadbar .lane-btn--right {
+  grid-area: lane-r;
+}
+
+.drive__roadbar .assist__toggle {
+  grid-area: auto;
+}
+
+.drive__roadbar .drive__assist-note {
+  grid-area: note;
+}
+
+.drive__roadbar .drive__odo {
+  grid-area: odo;
+}
+
+/* Traffic / road settings and the performance timer, under the driving controls. */
+.drive__lower {
   display: flex;
   flex-wrap: wrap;
-  gap: 2px 10px;
-  min-height: 18px;
-  margin: -8px 2px 0;
+  align-items: center;
+  gap: 12px var(--gap);
+}
+
+.drive__lower .assist-bar {
+  flex: 1 1 520px;
+}
+
+.drive__lower .timer {
+  flex: 1 1 420px;
+}
+
+.drive__odo {
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+/* Two lines at most, always two lines tall: status changes never move the controls below. */
+.drive__assist-note {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+  height: 36px;
+  margin: 0;
   font-size: 13px;
-  line-height: 1.35;
+  line-height: 18px;
   color: var(--text-secondary);
 }
 
@@ -2782,7 +2877,7 @@ small {
   }
 }
 
-@media (max-width: 1100px) {
+@media (max-width: 999px) {
   .drive__cluster {
     grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.2fr) minmax(0, 0.85fr);
   }
@@ -2942,8 +3037,11 @@ small {
     grid-column: 1 / -1;
     order: 2;
   }
-  .assist-bar .assist__toggle {
-    flex: 1 1 100%;
+  .drive__roadbar {
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    grid-template-areas:
+      'lane-l auto lane-r'
+      'note note odo';
   }
   .drive__cluster {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -3574,6 +3672,271 @@ small {
     display: none;
   }
   .garage-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* ---------- Controls ---------- */
+
+.controls__status:empty {
+  display: none;
+}
+
+.controls__status:focus {
+  outline: none;
+}
+
+.controls__capture,
+.controls__conflict {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--series-1);
+  background: rgba(57, 135, 229, 0.12);
+  font-weight: 650;
+}
+
+.controls__conflict {
+  border-color: var(--warning);
+  background: rgba(250, 178, 25, 0.1);
+}
+
+.controls__conflict span {
+  margin-right: auto;
+}
+
+.controls__devices {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px 14px;
+}
+
+.controls__empty,
+.controls__note {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+.controls__device {
+  display: grid;
+  gap: 8px;
+}
+
+.controls__device-name {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  align-items: baseline;
+  overflow-wrap: anywhere;
+}
+
+.controls__axes {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 6px 14px;
+}
+
+.controls__axis {
+  display: grid;
+  grid-template-columns: 2.4em minmax(0, 1fr) 3.4em;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.controls__axis-value {
+  text-align: right;
+}
+
+.controls__buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.controls__button {
+  display: inline-grid;
+  place-items: center;
+  min-width: 28px;
+  height: 28px;
+  padding: 0 4px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.controls__button small {
+  font-size: 9px;
+}
+
+.controls__button.is-partial {
+  border-color: var(--series-1);
+  color: var(--text-secondary);
+}
+
+.controls__button.is-on {
+  border-color: var(--good);
+  background: rgba(12, 163, 12, 0.2);
+  color: var(--good-text);
+}
+
+.controls__table {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 14px 14px;
+}
+
+.controls__group-title {
+  margin: 12px 0 4px;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.controls__row {
+  display: grid;
+  grid-template-columns: minmax(150px, 0.9fr) repeat(auto-fit, minmax(240px, 1fr));
+  gap: 8px 16px;
+  align-items: start;
+  padding: 8px 0;
+  border-top: 1px solid var(--grid);
+}
+
+.controls__label {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-weight: 650;
+  padding-top: 8px;
+}
+
+.controls__label small {
+  font-weight: 400;
+}
+
+.controls__cell {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.controls__cell--na {
+  padding-top: 10px;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+.controls__binding {
+  min-width: 120px;
+  min-height: 40px;
+  padding: 0 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface-2);
+  color: var(--text-primary);
+  font-weight: 750;
+  text-align: left;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.controls__binding:focus-visible {
+  outline: 2px solid var(--series-1);
+  outline-offset: 2px;
+}
+
+.controls__binding.is-empty {
+  color: var(--text-muted);
+  font-weight: 600;
+}
+
+.controls__binding.is-capturing {
+  border-color: var(--series-1);
+  background: rgba(57, 135, 229, 0.18);
+}
+
+.controls__meter {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 140px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.controls__meter-bar {
+  position: relative;
+  flex: 1;
+  height: 8px;
+  border-radius: 4px;
+  background: var(--surface-3);
+  overflow: hidden;
+}
+
+.controls__meter.is-signed .controls__meter-bar::after,
+.controls__axis .controls__meter-bar::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--text-muted);
+}
+
+.controls__meter-fill {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  background: var(--series-1);
+}
+
+.controls__meter-value {
+  min-width: 3.6em;
+  text-align: right;
+}
+
+.controls__cal {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  width: 100%;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.controls__cal label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.controls__calsteps {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-primary);
+}
+
+@media (max-width: 600px) {
+  .controls__row {
     grid-template-columns: minmax(0, 1fr);
   }
 }

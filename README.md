@@ -24,7 +24,14 @@ APIs) and is designed for iPad Safari.
   8-speed with a hard limiter and a shift jolt) as an explicit switch, off by
   default and never used by the tests.
   - Touch pedals: press higher for more pedal, and both pedals can be used at
-    once for left-foot braking. Shift paddles sit between them.
+    once for left-foot braking. Shift paddles sit between them, with cruise
+    control under the paddles.
+  - Layout on a landscape iPad (and any landscape screen up to 900 px tall):
+    the gauges, both shift paddles and the pedals fit on one screen with the
+    browser toolbars shown. The gauges take what height is left (from the full
+    pre–Auto Drive size down to 190 px across), the lane buttons and the Auto
+    Drive switch share one row under the road, and the traffic / road settings
+    and the performance timer sit below the driving controls.
   - Automatic or manual shifting.
   - A GPS-style performance timer records 0–100, 0–200 and ¼ mile while you drive.
   - **Auto Drive** (off by default): a simulator aid that works the accelerator
@@ -123,11 +130,15 @@ handoff, and carry the **Hypercar** tag (a quick filter in the car browser).
   Nevera, built from Bugatti, Koenigsegg, Porsche, McLaren and Rimac technical
   data and the Veyron EPA filing, with Car and Driver results where a test
   exists.
-- **Catalog-only (9).** Hybrids, the AMG MCT and the Raptor's 4WD wait for
-  models of their own, so they are never
-  routed through an incompatible one. Some conventional cars wait for gear
-  ratios that no reachable source published. They can still be browsed and
-  compared on their measured results.
+- **Formerly catalog-only (9), now playable on bounded estimates.** The
+  Audi RS 3 (per-gear outputs from the TT RS DQ500 mapping), Porsche Macan GTS
+  (EU 4.67 axle, US 4.13 recorded as the other bound), Ford F-150 Raptor 37
+  (both axles driven, as 4A/4H), Mercedes-AMG E 63 S Wagon (AMG MCT), and five
+  hybrids: Acura NSX, Ferrari SF90 Stradale Assetto Fiorano, BMW M5 Touring,
+  Volvo V60 T8 Polestar Engineered and Toyota Prius Limited AWD. Their
+  disputed or unpublished inputs are labelled *estimated* with the evidence
+  and the sensitivity, and they stay listed in `docs/DATA_GAPS.md`. No
+  catalog car is catalog-only any more.
 - **Benchmarks.** Each result records the publication, the timing basis
   (from brake release, or 1-ft rollout as Car and Driver has used since late
   2019 and MotorTrend uses), test conditions, and whether the tested car is the
@@ -189,6 +200,18 @@ headless tests run the same code.
   repeated presses step on from the last commanded step while the pulleys
   catch up (the first press after Auto starts from the step nearest the actual
   ratio), with over-rev protection on each downshift.
+- **AMG MCT (multi-clutch).** A planetary automatic that launches on a wet
+  start-off clutch instead of a converter: clutch-slip launch and creep like a
+  dual-clutch, power-on clutch-to-clutch shifts like an automatic.
+- **Hybrid drive.** Added to the engine path: an input motor (P2 or crank)
+  whose torque joins the engine's ahead of the converter or clutch, and axle
+  motors through fixed reductions that cut out above their maximum speed. Both
+  follow the accelerator; their output is held to the battery's discharge
+  limit and engine plus motors to the manufacturer's system rating. Charge
+  state, temperature, regeneration and each maker's deployment strategy are
+  not modelled (full deployment on demand), and the Dyno shows the engine
+  alone. A front axle driven only by motors shares one traction limit with
+  the rear, with its share capped.
 - **Gearbox.** Per-gear final drives and shift times with a torque dip and a
   ratio blend. The automatic shift schedule computes optimal full-throttle
   upshift points and handles multi-gear kickdown and coasting downshifts. Manual
@@ -262,10 +285,18 @@ leaves it unspecified), and one set of defaults is shared by every car.
   cancels Auto Drive and cruise at once and the brake has priority; the
   automatic throttle is dropped immediately. Pressing the accelerator harder
   overrides without cancelling. Auto Drive, SET and RES are refused while the
-  brake is held, however quickly they follow it. Losing focus, hiding the app or leaving Live
-  Drive also stops both and releases every pedal command (keys, touch and the
-  pedals' own keys). Reset or a car or tuning change also clears the stored
-  speed. Cruise is independent of the road preset and its limit.
+  brake is held, however quickly they follow it. Losing focus or switching to
+  another tab or window releases every held control (keys, touch, the pedals'
+  own keys, controllers and wheels) but leaves Auto Drive and cruise as they
+  were: the drive keeps going in the background. Leaving Live Drive, Reset or
+  a car or tuning change stops both, and Reset or a car or tuning change also
+  clears the stored speed. Cruise is independent of the road preset and its
+  limit.
+- **In the background.** The simulation runs on the wall clock, not on
+  animation frames: a hidden, throttled or frozen tab still advances by
+  exactly the time that passed (fixed 1 ms steps, caught up in short chunks
+  when the page runs again, at most 30 minutes), so a ten-minute coast in
+  another tab ends where the same coast would in the foreground.
 
 ### Traffic, roads and lanes
 
@@ -277,7 +308,11 @@ leaves it unspecified), and one set of defaults is shared by every car.
   *Auto* (seeded patterns held for 40–110 s, from very sparse to congestion,
   with a varying share of trucks and less courteous drivers; congestion forms
   ahead and clears by changing the flow). *Cut-in test* and *Driver test* are
-  fixed scripts.
+  fixed scripts. *Mid* and *Heavy* keep traffic around you at any speed (5 and
+  10 cars within about 650 m): when you are faster than the traffic, new cars
+  appear out of sight ahead; when you are slower, they come from behind in the
+  free lanes and pass. Cars that have pulled far ahead and away are released
+  so they never use up the traffic that should reach you.
 - **Road presets.** *Taiwan* (110 km/h by default, 100 or 110 in one tap): most
   traffic aims at or a little below the limit and follows the car ahead; a
   seeded minority of less courteous drivers (about 5–20 %) merges late or
@@ -330,14 +365,14 @@ leaves it unspecified), and one set of defaults is shared by every car.
 
 1. Open the app in Safari and stay on **Drive**. Pick a car with the car
    buttons or **All cars**.
-2. **Traffic and road:** in the row under the road choose a density (for
+2. **Traffic and road:** in the row under the pedals choose a density (for
    example *Heavy*), then *Taiwan* or *Autobahn*, and a limit (100 / 110, − / +,
    or *Default*). The seed (#n ↻) rerolls future traffic.
-3. **Auto Drive:** tap **Auto Drive**. The line under the road shows
+3. **Auto Drive:** tap **Auto Drive** (under the road). The status beside it shows
    *Accelerating*, *Following* or *Braking*, the lead's speed, distance and time
    gap, and the requested pedal; the lead gets an amber (following) or red
    (braking) outline.
-4. **Lanes:** tap **◀ Lane** or **Lane ▶** above the pedals. Auto Drive keeps
+4. **Lanes:** tap **◀ Lane** or **Lane ▶** at the ends of the row under the road. Auto Drive keeps
    only the pedals and follows whatever is ahead in your new lane.
 5. **Cruise:** with Auto Drive off, drive above 20 km/h, tap **SET**, use **+**
    and **−**, press the accelerator to go faster and let go to come back, tap
@@ -434,6 +469,23 @@ No environment variables or secrets are needed.
 
 ## Controls
 
+Every driving action can be remapped on the **Controls** page (between
+Results and Garage), separately for the keyboard (a key and an alternate
+key), a controller and a wheel. Click a binding and press the new key or
+button or move the axis (Esc cancels); a binding already in use asks whether
+to replace or swap it. The page lists connected controllers and wheels with
+every axis and button value, so you can see what a wheel exposes, and shows
+live pedal and steering values with dead zone, invert and calibration.
+Controllers with the standard layout (e.g. Xbox) work out of the box: RT / LT
+throttle and brake (analog), RB / LB shift, left stick steering (previewed for
+future steering features), D-pad lanes and cruise ±, Y Auto Drive, X SET, A
+RESUME, B CANCEL. A wheel is mapped once there (pedals and steering are
+calibrated axes; paddles can be buttons or axis directions). Each press acts
+once; a control held while its device connects or the app regains focus has
+to be released first. Bindings are stored on the device.
+
+The defaults:
+
 | Action | Touch | Keyboard |
 |---|---|---|
 | Throttle | Press the right pedal; higher = more | `W` / `↑` |
@@ -458,7 +510,7 @@ releasing the brake launches with any published launch boost. The Taycan's
 Overboost fires on every launch-control start; the Ioniq 5 N's N Grin Boost
 runs 10 s from its button, needs 10 s to recover, pauses N e-Shift while it
 runs, and joins brake-held launches only when linked in Tuning (N Launch
-Control on HIGH grip, at most one linked launch per 2 minutes).
+Control with the boost link, MEDIUM or HIGH grip; at most one linked launch per 2 minutes).
 
 ## Scripts
 

@@ -6,6 +6,7 @@ export type IconName =
   | 'tuning'
   | 'results'
   | 'garage'
+  | 'controls'
   | 'play'
   | 'reset'
   | 'save'
@@ -19,6 +20,8 @@ export type IconName =
   | 'info'
   | 'warning'
   | 'skip'
+  | 'sound'
+  | 'muted'
   | 'search'
   | 'close'
   | 'external';
@@ -31,6 +34,7 @@ const PATHS: Record<IconName, string> = {
   tuning: 'M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0M16 4v4M10 10v4M18 16v4',
   results: 'M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01',
   garage: 'M3 21V9l9-6 9 6v12M7 21v-6h10v6M7 18h10',
+  controls: 'M7 8h10a5 5 0 0 1 4.9 6l-.6 3a2.5 2.5 0 0 1-4.4 1l-1.9-2H9l-1.9 2a2.5 2.5 0 0 1-4.4-1l-.6-3A5 5 0 0 1 7 8Zm1 3v4m-2-2h4m6-1h.01M18 14h.01',
   play: 'M7 4.5v15l12-7.5-12-7.5Z',
   reset: 'M4 12a8 8 0 1 0 2.4-5.7M4 4v4h4',
   save: 'M5 3h11l3 3v15H5V3Zm3 0v5h7V3M8 14h8v7H8v-7Z',
@@ -44,6 +48,8 @@ const PATHS: Record<IconName, string> = {
   info: 'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20Zm0-11v6m0-9.5v.5',
   warning: 'M12 3 2 20h20L12 3Zm0 6v5m0 3v.5',
   skip: 'M5 5v14l9-7-9-7Zm12 0v14',
+  sound: 'M3 9h4l5-4v14l-5-4H3zM16 9a4 4 0 0 1 0 6m2-9a8 8 0 0 1 0 12',
+  muted: 'M3 9h4l5-4v14l-5-4H3zM16 10l4 4m0-4-4 4',
   search: 'M10.5 18a7.5 7.5 0 1 0 0-15 7.5 7.5 0 0 0 0 15Zm5.3-2.2L21 21',
   close: 'M6 6l12 12M18 6 6 18',
   external: 'M14 4h6v6M20 4l-9 9M18 14v5H5V6h5',
