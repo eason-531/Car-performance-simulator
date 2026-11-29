@@ -121,7 +121,7 @@ export function TestsView() {
 
   return (
     <div className="view tests">
-      <PowertrainSound spec={spec} frame={live && { ...live, throttle: launchThrottle(launch, live.t) }} />
+      <PowertrainSound spec={spec} timeScale={PLAYBACK_SPEED} frame={live && { ...live, throttle: launchThrottle(launch, live.t) }} />
       <div className="view__bar">
         <CarSwitcher value={spec.id} onChange={app.setActiveVehicle} label="Car to test" />
         <div className="view__bar-actions">

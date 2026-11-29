@@ -26,6 +26,8 @@ export interface DriveSnapshot {
   gear: number;
   gearCount: number;
   shifting: boolean;
+  /** The shift in progress (simulation seconds), or null. */
+  shift: { from: number; to: number; elapsedS: number; durationS: number } | null;
   boostBar: number;
   throttle: number;
   brake: number;
@@ -82,6 +84,7 @@ function snapshotOf(loop: LiveDriveLoop): DriveSnapshot {
     gear: s.gear,
     gearCount: sim.gearCount,
     shifting: s.shift !== null,
+    shift: s.shift ? { from: s.shift.from, to: s.shift.to, elapsedS: s.shift.elapsed, durationS: s.shift.duration } : null,
     boostBar: sim.boostBar,
     throttle: loop.applied.throttle,
     brake: loop.applied.brake,

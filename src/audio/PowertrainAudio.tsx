@@ -2,21 +2,29 @@ import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef,
 import { Button } from '../components/ui';
 import type { VehicleSpec } from '../data/types';
 import { useApp } from '../state/AppState';
+import { loudnessTrimDb } from './calibration';
 import { soundProfile } from './profile';
-import { PowertrainVoice, type SoundFrame } from './voice';
+import { seedFor } from './render';
+import { createBus, loadVoiceProcessor, PowertrainVoice, type AudioBus, type SoundFrame } from './voice';
+import { voicingFor, voicingKey } from './voicing';
+
+interface Ready {
+  context: AudioContext;
+  bus: AudioBus & { dispose(): void };
+}
 
 const AudioSession = createContext<{
-  context: AudioContext | null;
+  ready: Ready | null;
   enabled: boolean;
   toggle: () => void;
 } | null>(null);
 
 export function PowertrainAudioProvider({ children }: { children: ReactNode }) {
   const { notify } = useApp();
-  const session = useRef<{ context: AudioContext | null; wanted: boolean; attempt: number }>({
-    context: null, wanted: false, attempt: 0,
+  const session = useRef<{ context: AudioContext | null; bus: Ready['bus'] | null; wanted: boolean; attempt: number }>({
+    context: null, bus: null, wanted: false, attempt: 0,
   });
-  const [ready, setReady] = useState<AudioContext | null>(null);
+  const [ready, setReady] = useState<Ready | null>(null);
   const [enabled, setEnabled] = useState(false);
   const [visible, setVisible] = useState(() => document.visibilityState !== 'hidden');
 
@@ -35,6 +43,7 @@ export function PowertrainAudioProvider({ children }: { children: ReactNode }) {
       audio.wanted = false;
       const context = audio.context;
       audio.context = null;
+      audio.bus = null;
       if (context) {
         context.onstatechange = null;
         void context.close().catch(() => {});
@@ -67,7 +76,8 @@ export function PowertrainAudioProvider({ children }: { children: ReactNode }) {
 
     try {
       const existing = audio.context;
-      const context = existing && existing.state !== 'closed' ? existing : new AudioContext();
+      const context = existing && existing.state !== 'closed' ? existing : new AudioContext({ latencyHint: 'interactive' });
+      if (context !== existing) audio.bus = null;
       audio.context = context;
       audio.wanted = true;
       setEnabled(true);
@@ -78,8 +88,13 @@ export function PowertrainAudioProvider({ children }: { children: ReactNode }) {
           unavailable();
           return;
         }
-        started = true;
-        setReady(context);
+        // Voices run in an AudioWorklet; without one they fall back to the main thread.
+        void loadVoiceProcessor(context).then((worklet) => {
+          if (id !== audio.attempt || context.state !== 'running') return;
+          audio.bus ??= createBus(context, worklet);
+          started = true;
+          setReady({ context, bus: audio.bus });
+        });
       };
       context.onstatechange = () => {
         if (id !== audio.attempt) return;
@@ -94,7 +109,7 @@ export function PowertrainAudioProvider({ children }: { children: ReactNode }) {
     }
   };
 
-  return <AudioSession.Provider value={{ context: visible ? ready : null, enabled, toggle }}>{children}</AudioSession.Provider>;
+  return <AudioSession.Provider value={{ ready: visible ? ready : null, enabled, toggle }}>{children}</AudioSession.Provider>;
 }
 
 export function SoundButton() {
@@ -103,29 +118,44 @@ export function SoundButton() {
   return <Button icon={audio.enabled ? 'sound' : 'muted'} ariaLabel="Powertrain sound" ariaPressed={audio.enabled} onClick={audio.toggle} />;
 }
 
-export function PowertrainSound({ spec, frame, virtualShift = false, pan = 0 }: {
+/**
+ * Plays one car while `frame` is non-null. `timeScale` is how much faster than
+ * real time the frames advance (Tests play back at 4×), so inferred shifts keep
+ * pace with the gauges.
+ */
+export function PowertrainSound({ spec, frame, virtualShift = false, pan = 0, timeScale = 1 }: {
   spec: VehicleSpec;
   frame: SoundFrame | null;
   virtualShift?: boolean;
   pan?: number;
+  timeScale?: number;
 }) {
-  const context = useContext(AudioSession)?.context;
+  const ready = useContext(AudioSession)?.ready ?? null;
   const audible = frame !== null;
-  const profile = useMemo(() => soundProfile(spec, virtualShift), [spec, virtualShift]);
-  const voice = useRef<PowertrainVoice | null>(null);
+  const voice = useMemo(() => ({
+    voicing: voicingFor(spec, virtualShift),
+    profile: soundProfile(spec, virtualShift),
+    key: voicingKey(spec, virtualShift),
+  }), [spec, virtualShift]);
+  const current = useRef<PowertrainVoice | null>(null);
 
   useLayoutEffect(() => {
-    if (!context || !audible) return;
-    const current = new PowertrainVoice(context, profile, pan);
-    voice.current = current;
+    if (!ready || !audible) return;
+    const v = new PowertrainVoice(ready.context, ready.bus, voice.voicing, voice.profile, {
+      trimDb: loudnessTrimDb(spec, virtualShift),
+      seed: seedFor(voice.key),
+      pan,
+      timeScale,
+    });
+    current.current = v;
     return () => {
-      voice.current = null;
-      current.dispose();
+      current.current = null;
+      v.dispose();
     };
-  }, [context, audible, profile, pan]);
+  }, [ready, audible, voice, spec, virtualShift, pan, timeScale]);
 
   useLayoutEffect(() => {
-    if (frame) voice.current?.update(frame);
-  }, [frame, context, profile, pan]);
+    if (frame) current.current?.update(frame);
+  }, [frame, ready, voice, pan, timeScale]);
   return null;
 }
