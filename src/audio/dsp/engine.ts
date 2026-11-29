@@ -331,7 +331,7 @@ export class EngineSynth implements Synth {
               if (this.clunkArmed && p >= 0.88) this.triggerClunk(g.clunk);
             } else {
               // Pre-selected lower gear, throttle blip to match revs, crisp swap with a brief torque handoff.
-              blip = g.blip * (kind === 'down-coast' ? 0.75 : 0.6) * bell(p, 0.4, 0.3);
+              blip = g.blip * (kind === 'down-coast' ? 1 : 0.6) * bell(p, 0.4, 0.3);
               cm = 1 - 0.3 * bell(p, 0.88, 0.05);
               if (this.clunkArmed && p >= 0.84) this.triggerClunk(0.6 * g.clunk);
             }
@@ -404,7 +404,10 @@ export class EngineSynth implements Synth {
       if (this.phase >= 1) this.phase -= Math.floor(this.phase);
       const firing = !this.overrun && this.cut < 0.5;
       // Pumping pulses on overrun; combustion pulses scale with cylinder fill.
-      const combust = firing ? (0.17 + 0.83 * fillEff ** 1.25) * cm * (1 + 0.12 * rough) : 0.2 + 0.08 * (this.map / ATMOSPHERE);
+      // Game mix: low load and overrun keep presence (about −13 LU at idle rather than a real car's −20),
+      // and a gentle rpm compensation stops idle and low-rpm coasting from vanishing.
+      const rpmGain = Math.max(rev, 0.08) ** -0.15;
+      const combust = (firing ? (0.23 + 0.77 * fillEff ** 1.5) * cm * (1 + 0.12 * rough) : 0.3 + 0.08 * (this.map / ATMOSPHERE)) * rpmGain;
       const cov = lerp(v.cov.idle, v.cov.load, clamp01(fillEff * 1.4)) * (1 + 1.5 * rough);
       // Pulse decay scales with crank angle (shorter at load and when rough); the front is set by gas dynamics.
       const secPerDeg = cps > 0 ? 1 / (cps * 720) : 1;

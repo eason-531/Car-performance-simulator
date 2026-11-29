@@ -55,6 +55,12 @@ APIs) and is designed for iPad Safari.
 - **Drag race.** Lexus against Škoda, or any car against itself stock vs tuned,
   over ⅛ mile, ¼ mile, ½ mile or 1 km. A Christmas-tree countdown is followed by
   a chase camera, a minimap and a results card with winner, margin, ET and trap.
+- **Powertrain sound** (speaker button in Live Drive, Tests and Drag Race; off
+  until you tap it). Every playable car has an engine or motor voice driven by
+  the simulation: rpm, pedal, boost, rev limiter and the gearbox's own shifts.
+  Voices are level-matched so cars sound equally loud at comparable load, while
+  idle, part load and lift-off keep their contrast. See
+  [Powertrain sound](#powertrain-sound).
 - **Dyno.** Power, torque and boost against rpm, at the crank or at the wheel.
   Tuned and stock curves overlay each other, with a synced crosshair, an
   animated "dyno pull" and a table view.
@@ -222,6 +228,41 @@ headless tests run the same code.
 - **Road load.** Aerodynamic drag (½ρCdAv²), speed-dependent rolling resistance
   and brakes. Rotating inertia (wheels, plus the engine reflected through the
   gearing) adds to the effective mass.
+
+## Powertrain sound
+
+The sound is synthesized live in an AudioWorklet (a main-thread fallback covers
+browsers without one) from the same values the gauges show.
+
+- **Combustion cars.** Each cylinder's exhaust pulse is generated in firing
+  order, routed to its exhaust bank and shaped by load, with small
+  cycle-to-cycle variation. The pulses pass through header and pipe
+  resonances, a muffler that opens with load, and the tailpipe, with flow rasp,
+  induction roar, mechanical and injector noise, turbo whistle and diverter
+  valve, supercharger whine and overrun pops where the car has them. The pipe
+  and muffler resonances stay fixed while the harmonics follow rpm. Before this
+  model, the whole spectrum moved with rpm, so downshifts sounded like a pitched
+  glide.
+- **Shifts.** Shifts follow the simulator's timing and sound different by
+  gearbox and pedal. A torque-converter automatic dips smoothly on upshifts,
+  takes light-pedal and coasting downshifts quietly, and flares under load on a
+  kickdown. A dual-clutch cuts and blats through loaded upshifts, blips its
+  downshifts and engages with a short, tight handoff. Manual cars lift
+  (blow-off on turbo cars), and an automated manual cracks on re-engagement.
+- **Electric cars.** Motor-order whine with rotor sidebands, gear mesh,
+  inverter tone and magnetic noise. They are silent at rest and have a softer
+  regeneration whine when coasting. The Ioniq 5 N's N e-Shift switches to its
+  simulated engine.
+- **Voices.** No licensed recordings exist for this roster, so every car uses
+  an engine-family model: firing order and bank layout, induction, exhaust
+  character and gearbox handoff. The Lexus IS 200t (8AR-FTS, Aisin 8AT) and
+  Škoda Superb 280 (EA888 Gen 3, DQ250 DSG) are voiced individually. Exhaust
+  dimensions are estimates, not published data.
+- **Level matching.** Each voice gets a gain so that a full-throttle sweep
+  measures the same ITU-R BS.1770 loudness for every car; the gains are
+  generated (`npm run generate:audio`) and a test fails if they go stale.
+  Before/after clips and the full-roster loudness table are in
+  [`docs/audio-review`](docs/audio-review/README.md).
 
 ## Auto Drive and traffic
 
@@ -396,6 +437,8 @@ src/
   tuning/         Tuning config, validation, and SimVehicle builder (+ tests)
   storage/        localStorage persistence with validation (+ tests)
   state/          React context: settings, tunings, saved results, toasts
+  audio/          Powertrain sound: synthesizers (dsp/), per-car voicings,
+                  AudioWorklet, loudness meter and calibration (+ tests)
   hooks/          Fixed-step real-time loop, playback, element size
   components/     Gauges, charts, pedals, shift lights, UI primitives
   views/          Drive, Tests, Drag Race, Dyno, Tuning, Results, Garage
@@ -524,6 +567,7 @@ Control with the boost link, MEDIUM or HIGH grip; at most one linked launch per 
 | `npm run check` | Typecheck + lint + tests + build |
 | `npm run generate:stats` | Regenerate the stock benchmark and class table |
 | `npm run generate:gaps` | Regenerate `docs/DATA_GAPS.md` |
+| `npm run generate:audio` | Regenerate the per-car sound loudness trims |
 
 ## Assumptions and limitations
 
@@ -542,6 +586,8 @@ Control with the boost link, MEDIUM or HIGH grip; at most one linked launch per 
   publication pages could not be opened directly, so results read from
   syndicated copies, aggregators or second-hand citations say so. Unconfirmed
   inputs are listed in `docs/DATA_GAPS.md`.
+- Powertrain sound is synthesized from engine-family models. It is not
+  recorded from the cars, and exhaust dimensions are estimates.
 - Stage 1 figures are typical aftermarket claims, not dyno sheets of a specific
   tune. Real cars vary with fuel, temperature and calibration.
 

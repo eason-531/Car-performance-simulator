@@ -73,7 +73,7 @@ try {
           const measured = loudness(wav);
           const gain = CLIP_LUFS - measured.lufs;
           const mp3 = join(clips, `${name}.mp3`);
-          execFileSync('ffmpeg', ['-v', 'error', '-y', '-i', wav, '-af', `volume=${gain.toFixed(2)}dB`, '-ar', '48000', '-c:a', 'libmp3lame', '-b:a', '192k', mp3]);
+          execFileSync('ffmpeg', ['-v', 'error', '-y', '-i', wav, '-af', `volume=${gain.toFixed(2)}dB`, '-ar', '48000', '-c:a', 'libmp3lame', '-b:a', '128k', mp3]);
           execFileSync('ffmpeg', ['-v', 'error', '-y', '-i', wav, '-af', `volume=${gain.toFixed(2)}dB`, join(raw, `${name}.matched.wav`)]);
           const matched = loudness(mp3);
           report.push({ car, scenario: id, title: r.title, impl: label, rawLufs: measured.lufs, rawTruePeakDb: measured.truePeakDb, gainDb: +gain.toFixed(2), matchedLufs: matched.lufs, matchedTruePeakDb: matched.truePeakDb, shifts: r.shifts, file: `clips/${name}.mp3` });

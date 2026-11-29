@@ -51,6 +51,9 @@ function ambience(context: BaseAudioContext): AudioBuffer {
 /** Master bus: dry + a little ambience → limiter → destination. */
 export function createBus(context: BaseAudioContext, worklet: boolean): AudioBus & { dispose(): void } {
   const input = context.createGain();
+  // DynamicsCompressorNode adds automatic makeup gain (about +2 dB at these settings); take it back at the input
+  // so the app's level stays at the calibrated target.
+  input.gain.value = 10 ** (-2.1 / 20);
   const limiter = context.createDynamicsCompressor();
   limiter.threshold.value = -6;
   limiter.knee.value = 6;
@@ -58,7 +61,8 @@ export function createBus(context: BaseAudioContext, worklet: boolean): AudioBus
   limiter.attack.value = 0.003;
   limiter.release.value = 0.2;
   const wet = context.createGain();
-  wet.gain.value = 0.12;
+  // The convolver normalizes its impulse response; this keeps the ambience about 12 dB under the dry voice.
+  wet.gain.value = 0.04;
   input.connect(limiter);
   try {
     const reverb = context.createConvolver();
