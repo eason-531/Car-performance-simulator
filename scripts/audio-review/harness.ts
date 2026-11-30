@@ -91,7 +91,9 @@ const review = {
   async clip(id: string, scenarioId: ScenarioId, impl: Impl) {
     const sc = scenario(specOf(id), scenarioId);
     const buffer = await render(id, sc.frames, sc.durationS, impl);
-    return { title: sc.title, shifts: sc.shifts, wav: wavBase64(buffer) };
+    // Engine speed every 50 ms, for the report's pitch-coupling measure.
+    const rpm = sc.frames.filter((_, i) => i % 3 === 0).map((f) => [+f.t.toFixed(3), Math.round(f.frame.rpm), f.frame.gear]);
+    return { title: sc.title, shifts: sc.shifts, rpm, wav: wavBase64(buffer) };
   },
 
   /**

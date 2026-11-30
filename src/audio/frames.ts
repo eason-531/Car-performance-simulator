@@ -12,6 +12,12 @@ export interface SoundFrame {
   gear: number;
   /** Live runs: the simulator's shift in progress (sim seconds), or null. Playback omits it and shifts are inferred from gear changes. */
   shift?: { from: number; to: number; elapsedS: number; durationS: number } | null;
+  /**
+   * CVT, live runs: the step-shift program or the paddles are selecting simulated steps, so a change of the
+   * displayed step is a real step. In smooth operation the display only follows the ratio and must not sound
+   * like a shift. Playback of a full-throttle run assumes the step program (when the car has one).
+   */
+  cvtStep?: boolean;
   fuelCut?: boolean;
   powerKw?: number;
 }
@@ -21,6 +27,9 @@ export interface SoundFrame {
  * shift; playback frames (Tests, Drag) only carry the gear, so a gear change
  * starts a shift of the gearbox's published duration. `timeScale` is how much
  * faster than real time the frames advance (Tests play back at 4×).
+ *
+ * Only shifts the simulator accepted produce a shift: a refused paddle request
+ * never changes the frame, so it never sounds.
  */
 export class FrameMapper {
   private lastGear = 0;
@@ -31,16 +40,22 @@ export class FrameMapper {
   controls(frame: SoundFrame, nowS: number): Controls {
     const p = this.profile;
     const scale = Math.max(0.1, this.timeScale);
+    const power = p.motorPowerKw > 0 ? Math.min(1, Math.max(0, (frame.powerKw ?? 0) / p.motorPowerKw)) : 0;
     const c: Controls = {
       ...IDLE_CONTROLS,
       rpm: Number.isFinite(frame.rpm) ? Math.max(0, frame.rpm) : 0,
       throttle: Number.isFinite(frame.throttle) ? Math.min(1, Math.max(0, frame.throttle)) : 0,
       map: Number.isFinite(frame.boostBar) ? Math.max(0.2, frame.boostBar + ATMOSPHERE_BAR) : 0.3,
       fuelCut: frame.fuelCut ? 1 : 0,
-      power: p.motorPowerKw > 0 ? Math.min(1, Math.max(0, (frame.powerKw ?? 0) / p.motorPowerKw)) : 0,
+      power: Number.isFinite(power) ? power : 0,
     };
-    const stepped = p.transmission !== 'cvt' && p.transmission !== 'direct-drive';
-    if (frame.shift !== undefined) {
+    if (p.electricLoad) {
+      // A simulated engine on an electric car: cylinder fill follows the motor output (the simulator has no manifold).
+      c.map = 0.3 + (ATMOSPHERE_BAR + p.maxBoostBar - 0.3) * c.power;
+    }
+    const cvt = p.transmission === 'cvt';
+    const stepped = cvt ? p.cvtSteps : p.transmission !== 'direct-drive' || p.evGears > 1;
+    if (frame.shift !== undefined && !cvt) {
       const s = frame.shift;
       if (s && stepped && s.from !== s.to) {
         c.shift = Math.min(1, Math.max(0, s.elapsedS / Math.max(1e-3, s.durationS)));
@@ -49,7 +64,7 @@ export class FrameMapper {
         c.shiftDuration = s.durationS / scale;
       }
     } else if (stepped) {
-      if (this.lastGear !== 0 && frame.gear !== this.lastGear) {
+      if (this.lastGear !== 0 && frame.gear !== this.lastGear && (!cvt || frame.cvtStep !== false)) {
         const up = frame.gear > this.lastGear;
         const steps = Math.abs(frame.gear - this.lastGear);
         const base = up ? p.upshiftS : p.downshiftS;

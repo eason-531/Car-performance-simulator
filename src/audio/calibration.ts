@@ -18,8 +18,8 @@ import { voicingFor, voicingKey } from './voicing';
  * a car missing from the table is measured on first use.
  */
 
-/** Reference-load loudness of every voice before the master bus, LUFS. */
-export const TARGET_LUFS = -23.5;
+/** Active-driving reference loudness of every voice, LUFS (the mix before the master limiter: −20 ±2 LU). */
+export const TARGET_LUFS = -20;
 /** Sample rate used to measure trims (the synthesizer is rate-independent to well under 0.5 LU). */
 export const CALIBRATION_RATE = 48000;
 const REFERENCE_S = 3;

@@ -140,6 +140,8 @@ export const IDLE_CONTROLS: Controls = {
 
 /** AudioWorklet processor name for one car's voice. */
 export const PROCESSOR_NAME = 'powertrain-voice';
+/** AudioWorklet processor name for the master-bus limiter. */
+export const LIMITER_NAME = 'powertrain-limiter';
 
 export interface Synth {
   setControls(controls: Controls): void;

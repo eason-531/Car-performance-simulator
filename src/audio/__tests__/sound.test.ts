@@ -10,7 +10,8 @@ import { FrameMapper } from '../frames';
 import { integratedLoudness } from '../loudness';
 import { soundProfile } from '../profile';
 import { applyGainDb, createSynth, renderTimeline, seedFor, type TimedControls } from '../render';
-import { scenario, type ScenarioId } from '../scenarios';
+import { PADDLE_PEDALS, PADDLE_REQUESTS, recordDrive, scenario, type ScenarioId } from '../scenarios';
+import { TruePeakLimiter } from '../dsp/limiter';
 import { isOwnerVoiced, voicingFor, voicingKey } from '../voicing';
 
 const RATE = 48000;
@@ -257,16 +258,125 @@ describe('owner cars: downshifts and shift handoff', () => {
     expect(dsg.dipAtS).toBeLessThan(tc.dipAtS);
   });
 
-  it('coasting downshifts: the DSG blips, the converter stays smooth', () => {
-    const overshoot = (spec: VehicleSpec) => {
-      const { sc, audio } = renderScenario(spec, 'coast-downshifts');
-      const s = shiftAt(sc, (x) => x.to < x.from && x.throttle < 0.02);
-      const env = envelopeDb(slice(mono(audio), s.t - 0.3, s.t + s.durationS + 0.4), 0.02);
-      const pre = [...env.slice(0, 12)].sort((a, b) => a - b)[6];
-      return Math.max(...env.slice(15, 15 + Math.round(s.durationS / 0.02) + 2)) - pre;
+  /** Rev-match blip of each accepted downshift: rise above the pre-shift level and width at −3 dB (10 ms windows). */
+  const blips = (spec: VehicleSpec, id: ScenarioId) => {
+    const { sc, audio } = renderScenario(spec, id);
+    const env = envelopeDb(mono(audio), 0.01);
+    return sc.shifts.filter((x) => x.to < x.from).map((x) => {
+      const i0 = Math.round(x.t / 0.01);
+      const n = Math.round(x.durationS / 0.01);
+      const pre = [...env.slice(i0 - 15, i0)].sort((a, b) => a - b)[7];
+      const seg = env.slice(i0, i0 + n);
+      const peak = Math.max(...seg);
+      return { riseDb: peak - pre, widthMs: seg.filter((v) => v >= peak - 3).length * 10 };
+    });
+  };
+  const median = (a: number[]) => [...a].sort((p, q) => p - q)[Math.floor(a.length / 2)];
+
+  it('every downshift gets a rev match: the Lexus converter a rounder one, the Superb DSG a quicker one', () => {
+    for (const id of ['coast-downshifts', 'paddle-downshifts'] as const) {
+      const lexus = blips(lexusIs200t2016Tw, id);
+      const skoda = blips(skodaSuperbCombiLk280, id);
+      for (const b of [...lexus, ...skoda]) expect(b.riseDb, id).toBeGreaterThan(3);
+      expect(median(lexus.map((b) => b.widthMs)), id).toBeGreaterThan(1.8 * median(skoda.map((b) => b.widthMs)));
+    }
+  });
+
+  it('consecutive accepted paddle downshifts each get their own rev match; refused requests make no sound', () => {
+    for (const spec of [lexusIs200t2016Tw, skodaSuperbCombiLk280]) {
+      const full = recordDrive(spec, 100, 5, PADDLE_PEDALS, PADDLE_REQUESTS);
+      const refused = full.requests.filter((r) => !r.ok);
+      const accepted = full.requests.filter((r) => r.ok);
+      expect(refused.length, spec.id).toBeGreaterThanOrEqual(2);
+      expect(refused.some((r) => r.reason === 'Shift in progress') && refused.some((r) => r.reason === 'Over-rev protection'), spec.id).toBe(true);
+      expect(full.shifts.length).toBe(accepted.length);
+      // The same drive with only the accepted requests: identical frames, so identical sound.
+      const only = recordDrive(spec, 100, 5, PADDLE_PEDALS, accepted.map((r) => ({ t: r.t, direction: r.direction })));
+      expect(only.frames).toEqual(full.frames);
+      const render = (frames: typeof full.frames) => {
+        const mapper = new FrameMapper(soundProfile(spec));
+        return renderVoice(spec, frames.map((f) => ({ t: f.t, controls: mapper.controls(f.frame, f.t) })), 5)[0];
+      };
+      expect(render(only.frames)).toEqual(render(full.frames));
+    }
+    for (const spec of [lexusIs200t2016Tw, skodaSuperbCombiLk280]) {
+      const b = blips(spec, 'paddle-downshifts');
+      expect(b.length).toBeGreaterThanOrEqual(3);
+      for (const x of b) expect(x.riseDb, spec.id).toBeGreaterThan(3);
+    }
+  });
+});
+
+describe('voice start, limiter, electric shifts and steps', () => {
+  it('starts a voice at the current car state: no sweep up from 0 rpm', () => {
+    const v = voicingFor(lexusIs200t2016Tw);
+    const run = steady({ rpm: 5000, throttle: 1, map: 2.1 }, 1);
+    const [l] = renderTimeline(createSynth(v, RATE, 3), run, 1, RATE);
+    const early = rolloffHz(l.subarray(0, RATE * 0.08));
+    const settled = rolloffHz(l.subarray(RATE * 0.5, RATE * 0.58));
+    expect(early / settled).toBeGreaterThan(0.75);
+    const motor = renderTimeline(createSynth(voicingFor(PLAYABLE.find((s) => s.electric)!), RATE, 3), steady({ rpm: 12000, throttle: 1, power: 1, map: 1 }, 1), 1, RATE)[0];
+    expect(rolloffHz(motor.subarray(0, RATE * 0.08)) / rolloffHz(motor.subarray(RATE * 0.5, RATE * 0.58))).toBeGreaterThan(0.75);
+  });
+
+  it('holds the master output under −1 dBTP (4× oversampled) and passes quiet audio unchanged', () => {
+    const n = RATE;
+    const l = Float32Array.from({ length: n }, (_, i) => 2.2 * Math.sin((2 * Math.PI * 997 * i) / RATE) * (i % 9000 < 4500 ? 1 : 0.2) + 0.4 * Math.sin(i * 1.7));
+    const r = Float32Array.from(l, (v, i) => v * 0.8 + 0.3 * Math.sin(i * 2.3));
+    const limiter = new TruePeakLimiter(RATE);
+    limiter.process(l, r, 0, n);
+    // 4× oversampling with a windowed-sinc interpolator (64 taps), as a true-peak meter does.
+    const truePeak = (x: Float32Array) => {
+      let peak = 0;
+      for (let i = 32; i < x.length - 32; i++) {
+        for (let k = 0; k < 4; k++) {
+          const frac = k / 4;
+          let v = 0;
+          for (let j = -31; j <= 32; j++) {
+            const t = j - frac;
+            const sinc = t === 0 ? 1 : Math.sin(Math.PI * t) / (Math.PI * t);
+            const w = 0.5 + 0.5 * Math.cos((Math.PI * t) / 33);
+            v += x[i + j] * sinc * w;
+          }
+          peak = Math.max(peak, Math.abs(v));
+        }
+      }
+      return 20 * Math.log10(peak);
     };
-    expect(overshoot(skodaSuperbCombiLk280)).toBeGreaterThan(6);
-    expect(overshoot(lexusIs200t2016Tw)).toBeLessThan(3);
+    expect(truePeak(l.subarray(RATE * 0.1, RATE * 0.4))).toBeLessThanOrEqual(-1);
+    expect(truePeak(r.subarray(RATE * 0.1, RATE * 0.4))).toBeLessThanOrEqual(-1);
+    const quiet = Float32Array.from({ length: 4096 }, (_, i) => 0.3 * Math.sin(i * 0.05));
+    const q = new TruePeakLimiter(RATE);
+    const ql = quiet.slice();
+    const qr = quiet.slice();
+    q.process(ql, qr, 0, ql.length);
+    const d = q.latency;
+    for (let i = d; i < ql.length; i++) expect(ql[i]).toBeCloseTo(quiet[i - d], 6);
+  });
+
+  it('Taycan: the rear two-speed shift dips the motor and takes up; single-speed cars never shift', () => {
+    const taycan = PLAYABLE.find((s) => s.id.includes('taycan'))!;
+    const mapper = new FrameMapper(soundProfile(taycan));
+    const c = mapper.controls({ rpm: 9000, throttle: 1, boostBar: 0, gear: 2, powerKw: 400, shift: { from: 1, to: 2, elapsedS: 0.05, durationS: 0.25 } }, 0);
+    expect(c).toMatchObject({ shiftFrom: 1, shiftTo: 2 });
+    const t: TimedControls[] = [
+      { t: 0, controls: { ...IDLE_CONTROLS, rpm: 9000, throttle: 1, power: 0.8, map: 1 } },
+      { t: 0.6, controls: { ...IDLE_CONTROLS, rpm: 9000, throttle: 1, power: 0.8, map: 1, shift: 0, shiftFrom: 1, shiftTo: 2, shiftDuration: 0.3 } },
+    ];
+    const env = envelopeDb(renderVoice(taycan, t, 1)[0], 0.02);
+    const before = env.slice(20, 29).reduce((a, b) => a + b, 0) / 9;
+    expect(Math.min(...env.slice(30, 45))).toBeLessThan(before - 3);
+    const single = new FrameMapper(soundProfile(PLAYABLE.find((s) => s.id.includes('plaid'))!));
+    expect(single.controls({ rpm: 9000, throttle: 1, boostBar: 0, gear: 1, shift: { from: 1, to: 2, elapsedS: 0, durationS: 0.2 } }, 0).shift).toBe(-1);
+  });
+
+  it('Ioniq 5 N e-Shift: the simulated engine load follows motor power', () => {
+    const ioniq = PLAYABLE.find((s) => s.electric?.virtualShift)!;
+    const mapper = new FrameMapper(soundProfile(ioniq, true));
+    const full = mapper.controls({ rpm: 5000, throttle: 1, boostBar: -0.66, gear: 3, powerKw: ioniq.electric!.systemPowerKw }, 0);
+    const lift = mapper.controls({ rpm: 5000, throttle: 0, boostBar: -0.66, gear: 3, powerKw: 0 }, 0.1);
+    expect(full.map).toBeGreaterThan(2);
+    expect(lift.map).toBeCloseTo(0.3, 3);
   });
 });
 
@@ -302,9 +412,18 @@ describe('voicing and frames', () => {
     expect(up.shiftDuration).toBeCloseTo(0.16 / 4, 6);
     expect(playback.controls({ rpm: 4100, throttle: 1, boostBar: 1.2, gear: 2 }, 1.05).shift).toBe(-1);
 
-    const cvt = new FrameMapper(soundProfile(PLAYABLE.find((s) => s.transmission.type === 'cvt')!));
-    cvt.controls({ rpm: 3000, throttle: 1, boostBar: 0, gear: 1 }, 0);
-    expect(cvt.controls({ rpm: 3000, throttle: 1, boostBar: 0, gear: 2 }, 0.1).shift).toBe(-1);
+    // Civic CVT: smooth operation only moves the displayed step (no shift); a step from the program or a paddle shifts.
+    const civic = PLAYABLE.find((s) => s.transmission.type === 'cvt' && s.transmission.cvt!.stepThrottle <= 1)!;
+    const smooth = new FrameMapper(soundProfile(civic));
+    smooth.controls({ rpm: 3000, throttle: 0.4, boostBar: 0, gear: 1, shift: null, cvtStep: false }, 0);
+    expect(smooth.controls({ rpm: 3000, throttle: 0.4, boostBar: 0, gear: 2, shift: null, cvtStep: false }, 0.1).shift).toBe(-1);
+    const stepping = new FrameMapper(soundProfile(civic));
+    stepping.controls({ rpm: 6200, throttle: 1, boostBar: 0, gear: 1, shift: null, cvtStep: true }, 0);
+    expect(stepping.controls({ rpm: 5000, throttle: 1, boostBar: 0, gear: 2, shift: null, cvtStep: true }, 0.1)).toMatchObject({ shift: 0, shiftFrom: 1, shiftTo: 2 });
+    // A power-split e-CVT without a step program (Prius) never shifts, even in playback.
+    const prius = new FrameMapper(soundProfile(PLAYABLE.find((s) => s.transmission.type === 'cvt' && s.transmission.cvt!.stepThrottle > 1)!));
+    prius.controls({ rpm: 3000, throttle: 1, boostBar: 0, gear: 1 }, 0);
+    expect(prius.controls({ rpm: 3000, throttle: 1, boostBar: 0, gear: 2 }, 0.1).shift).toBe(-1);
 
     const bad = live.controls({ rpm: Number.NaN, throttle: 4, boostBar: Number.NaN, gear: 1, shift: null }, 0);
     expect(bad).toMatchObject({ rpm: 0, throttle: 1, map: 0.3, shift: -1 });

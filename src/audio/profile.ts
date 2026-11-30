@@ -25,6 +25,12 @@ export interface SoundProfile {
   motorPowerKw: number;
   /** Port-only fuel injection (no direct-injector tick). */
   portInjection: boolean;
+  /** CVT with a step-shift program (simulated steps under hard acceleration and paddles). */
+  cvtSteps: boolean;
+  /** Electric drive gears (2 for a two-speed axle), 1 for single-speed, 0 for combustion. */
+  evGears: number;
+  /** Simulated engine on an electric car (N e-Shift): its load follows motor power, not manifold pressure. */
+  electricLoad: boolean;
 }
 
 /** Flat-plane V8s whose spec text does not say so. */
@@ -39,6 +45,7 @@ export function soundProfile(spec: VehicleSpec, virtualShift = false): SoundProf
       idleRpm: 0, redlineRpm: e.redlineRpm, maxRpm: e.revLimitRpm, turboCount: 0, supercharged: false, maxBoostBar: 0,
       transmission: 'direct-drive', upshiftS: spec.transmission.upshiftTimeS, downshiftS: spec.transmission.downshiftTimeS,
       motorCount: spec.electric.motors.length, motorPowerKw: spec.electric.systemPowerKw, portInjection: false,
+      cvtSteps: false, evGears: Math.max(1, ...spec.electric.motors.map((m) => m.reductions?.length ?? 1)), electricLoad: false,
     };
   }
 
@@ -70,8 +77,11 @@ export function soundProfile(spec: VehicleSpec, virtualShift = false): SoundProf
     upshiftS: vs?.upshiftTimeS ?? spec.transmission.upshiftTimeS,
     downshiftS: vs?.upshiftTimeS ?? spec.transmission.downshiftTimeS,
     motorCount: 0,
-    motorPowerKw: 0,
+    motorPowerKw: vs ? spec.electric!.systemPowerKw : 0,
     portInjection: !vs && PORT_INJECTED.test(e.code),
+    cvtSteps: !vs && spec.transmission.type === 'cvt' && (spec.transmission.cvt?.stepThrottle ?? 2) <= 1,
+    evGears: 0,
+    electricLoad: !!vs,
   };
 }
 

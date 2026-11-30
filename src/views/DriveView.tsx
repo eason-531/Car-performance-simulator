@@ -259,7 +259,7 @@ export function DriveView() {
         virtualShift={s.virtualShiftActive}
         frame={s.vehicleId === spec.id ? {
           rpm: s.rpm, throttle: s.throttle, boostBar: s.boostBar, gear: s.gear,
-          shift: s.shift, fuelCut: s.fuelCut, powerKw: s.motorPowerKw,
+          shift: s.shift, cvtStep: s.cvtStepping || mode === 'manual', fuelCut: s.fuelCut, powerKw: s.motorPowerKw,
         } : null}
       />
       <div className="view__bar">

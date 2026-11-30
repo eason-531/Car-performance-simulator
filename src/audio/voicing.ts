@@ -135,7 +135,7 @@ const CHARACTER: Record<Character, {
 };
 
 const GEARBOX: Record<TransmissionType, { handoff: Handoff; blat: number; blip: number; clunk: number; retard: number }> = {
-  'torque-converter-automatic': { handoff: 'converter', blat: 0, blip: 0, clunk: 0, retard: 0.34 },
+  'torque-converter-automatic': { handoff: 'converter', blat: 0, blip: 0.3, clunk: 0, retard: 0.34 },
   'dual-clutch': { handoff: 'dual-clutch', blat: 0.4, blip: 0.6, clunk: 0.45, retard: 0.25 },
   'multi-clutch': { handoff: 'multi-clutch', blat: 0.7, blip: 0.7, clunk: 0.4, retard: 0.28 },
   'automated-manual': { handoff: 'single-clutch', blat: 0.8, blip: 0.8, clunk: 0.7, retard: 0.3 },
@@ -287,8 +287,8 @@ const OWNER_VOICINGS: Record<string, (p: SoundProfile) => EngineVoicing> = {
    * 2016 Lexus IS 200t: 8AR-FTS 2.0 turbo I4 (twin-scroll, D-4ST direct + port injection) with the
    * Aisin 8-speed torque-converter automatic. Longitudinal RWD car with a long system (centre and rear
    * mufflers, a tip each side): deep, muted drone, smooth top end, a quiet recirculating bypass valve,
-   * injector tick at idle. In D the converter smooths light-pedal downshifts (no blip); a kickdown
-   * flares the engine under load before the clutch grabs.
+   * injector tick at idle. Downshifts get a rounded rev match and a soft settle through the converter;
+   * a kickdown flares the engine under load before the clutch grabs.
    */
   'lexus-is200t-2016-tw': (p) => ({
     kind: 'engine',
@@ -318,7 +318,7 @@ const OWNER_VOICINGS: Record<string, (p: SoundProfile) => EngineVoicing> = {
     turbo: { whistle: 0.2, whoosh: 0.32, whistleHz: [2300, 6200], bov: 0.22, bovHz: 1700, flutter: 0 },
     supercharger: null,
     pops: 0,
-    gearbox: { handoff: 'converter', blat: 0, blip: 0, clunk: 0, retard: 0.34 },
+    gearbox: { handoff: 'converter', blat: 0, blip: 0.45, clunk: 0, retard: 0.34 },
     width: 0.35,
     level: 1,
   }),
@@ -326,7 +326,8 @@ const OWNER_VOICINGS: Record<string, (p: SoundProfile) => EngineVoicing> = {
    * 2016+ Škoda Superb Combi 280 4x4: EA888 Gen 3 2.0 TSI (206 kW, exhaust manifold cast into the head,
    * single turbo) with the DQ250 wet six-speed DSG. Transverse engine, shorter system: a brighter,
    * buzzier mid-range with the TSI rasp up top. The DSG cuts ignition through each loaded upshift
-   * (a soft blat on this stock exhaust), blips its downshifts and engages with a tight, quick handoff.
+   * (a soft blat on this stock exhaust), gives its downshifts a short, sharp blip and engages with a
+   * tight, quick handoff.
    */
   'skoda-superb-combi-lk-280': (p) => ({
     kind: 'engine',
@@ -356,7 +357,7 @@ const OWNER_VOICINGS: Record<string, (p: SoundProfile) => EngineVoicing> = {
     turbo: { whistle: 0.16, whoosh: 0.35, whistleHz: [2500, 6800], bov: 0.2, bovHz: 1900, flutter: 0 },
     supercharger: null,
     pops: 0,
-    gearbox: { handoff: 'dual-clutch', blat: 0.42, blip: 0.55, clunk: 0.5, retard: 0.25 },
+    gearbox: { handoff: 'dual-clutch', blat: 0.42, blip: 0.6, clunk: 0.5, retard: 0.25 },
     width: 0.25,
     level: 1,
   }),

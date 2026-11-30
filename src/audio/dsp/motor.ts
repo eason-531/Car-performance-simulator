@@ -1,4 +1,4 @@
-import { Biquad, clamp01, OnePole, smoothingCoeff, smoothstep } from './filters';
+import { bell, Biquad, clamp01, OnePole, smoothingCoeff, smoothstep } from './filters';
 import { Noise } from './rng';
 import type { Controls, MotorVoicing, Synth } from './types';
 import { IDLE_CONTROLS } from './types';
@@ -14,6 +14,17 @@ export class MotorSynth implements Synth {
   private readonly v: MotorVoicing;
   private readonly noise: Noise;
   private target: Controls = { ...IDLE_CONTROLS };
+  private primed = false;
+  private time = 0;
+  private shiftActive = false;
+  private shiftFrom = 0;
+  private shiftTo = 0;
+  private shiftT0 = 0;
+  private shiftDur = 0.25;
+  private thumpArmed = false;
+  private thumpEnv = 0;
+  private thumpPhase = 0;
+  private readonly dThump: number;
   private rpm = 0;
   private power = 0;
   private thr = 0;
@@ -41,10 +52,29 @@ export class MotorSynth implements Synth {
     this.magnetic = new Biquad(sampleRate, 'bandpass', 1000, 5);
     this.kRpm = smoothingCoeff(sampleRate, 0.012);
     this.kPow = smoothingCoeff(sampleRate, 0.03);
+    this.dThump = Math.exp(-1 / (0.06 * sampleRate));
   }
 
   setControls(c: Controls): void {
     this.target = c;
+    if (!this.primed) {
+      // Start at the current motor speed: no whine sweeping up from 0 when a voice is created.
+      this.primed = true;
+      this.rpm = Math.max(0, c.rpm);
+      this.power = clamp01(c.power);
+      this.thr = clamp01(c.throttle);
+    }
+    // Two-speed drive (Taycan rear axle): the controller pulls torque through the change, the gear takes up.
+    if (c.shift >= 0 && c.shiftTo !== c.shiftFrom) {
+      if (!this.shiftActive || c.shiftFrom !== this.shiftFrom || c.shiftTo !== this.shiftTo) {
+        this.shiftActive = true;
+        this.shiftFrom = c.shiftFrom;
+        this.shiftTo = c.shiftTo;
+        this.shiftDur = Math.max(0.02, c.shiftDuration);
+        this.shiftT0 = this.time - clamp01(c.shift) * this.shiftDur;
+        this.thumpArmed = true;
+      }
+    } else this.shiftActive = false;
   }
 
   render(left: Float32Array, right: Float32Array, offset: number, count: number): void {
@@ -56,6 +86,17 @@ export class MotorSynth implements Synth {
     const mainOrder = v.motors[0]?.orders[0] ?? 8;
     this.magnetic.set(Math.max(80, (this.rpm / 60) * mainOrder * 1.5), 5);
     for (let i = 0; i < count; i++) {
+      this.time += dt;
+      let shiftDip = 1;
+      if (this.shiftActive) {
+        const p = clamp01((this.time - this.shiftT0) / this.shiftDur);
+        shiftDip = 1 - 0.6 * bell(p, 0.38, 0.32);
+        if (this.thumpArmed && p >= 0.8) {
+          this.thumpArmed = false;
+          this.thumpEnv = 0.5 + 0.5 * this.power;
+          this.thumpPhase = 0;
+        }
+      }
       this.rpm += (Math.max(0, c.rpm) - this.rpm) * this.kRpm;
       this.power += (clamp01(c.power) - this.power) * this.kPow;
       this.thr += (clamp01(c.throttle) - this.thr) * this.kPow;
@@ -71,7 +112,7 @@ export class MotorSynth implements Synth {
       // Driving: whine grows with current; lifting: regeneration keeps a softer whine.
       const drive = 0.22 + 0.78 * Math.sqrt(this.power);
       const regen = this.thr < 0.03 ? 0.32 * smoothstep(0.05, 0.3, rev) : 0;
-      const excite = Math.max(drive * (this.thr < 0.03 ? 0.35 : 1), regen) * moving;
+      const excite = Math.max(drive * (this.thr < 0.03 ? 0.35 : 1), regen) * moving * shiftDip;
       const n = this.noise.next();
       const rps = rpm / 60;
       this.rotorPhase += rps * dt;
@@ -120,7 +161,13 @@ export class MotorSynth implements Synth {
       const hum = (this.humLp.process(n) * 2.2 + this.humBand.process(n) * 0.5) * v.hum * 0.05 * (0.3 + 0.7 * excite) * (0.3 + 0.7 * rev);
 
       const magnetic = this.magnetic.process(n) * 0.9 * excite * whine * 20 * v.motors.length ** 0.5;
-      const centre = mesh + inv + hum + magnetic;
+      let thump = 0;
+      if (this.thumpEnv > 1e-4) {
+        this.thumpPhase += 48 * dt;
+        thump = Math.sin(2 * Math.PI * this.thumpPhase) * this.thumpEnv * 0.03;
+        this.thumpEnv *= this.dThump;
+      }
+      const centre = mesh + inv + hum + magnetic + thump;
       left[offset + i] = (l + centre) * v.level;
       right[offset + i] = (r + centre) * v.level;
     }

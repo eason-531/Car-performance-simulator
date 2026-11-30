@@ -28,6 +28,8 @@ export interface DriveSnapshot {
   shifting: boolean;
   /** The shift in progress (simulation seconds), or null. */
   shift: { from: number; to: number; elapsedS: number; durationS: number } | null;
+  /** CVT: the step-shift program is selecting simulated steps. */
+  cvtStepping: boolean;
   boostBar: number;
   throttle: number;
   brake: number;
@@ -85,6 +87,7 @@ function snapshotOf(loop: LiveDriveLoop): DriveSnapshot {
     gearCount: sim.gearCount,
     shifting: s.shift !== null,
     shift: s.shift ? { from: s.shift.from, to: s.shift.to, elapsedS: s.shift.elapsed, durationS: s.shift.duration } : null,
+    cvtStepping: s.cvtStepping,
     boostBar: sim.boostBar,
     throttle: loop.applied.throttle,
     brake: loop.applied.brake,

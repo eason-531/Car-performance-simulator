@@ -68,8 +68,53 @@ function coastOvershoot(wav, s) {
   const pre = median(e.slice(i0 - 12, i0));
   return +(Math.max(...e.slice(i0, i0 + Math.round(s.durationS / dt) + 2)) - pre).toFixed(1);
 }
-function lufsSegment(file, from, to) {
-  const log = spawnSync('ffmpeg', ['-hide_banner', '-nostats', '-ss', String(from), '-t', String(to - from), '-i', file, '-af', 'ebur128', '-f', 'null', '-']).stderr.toString();
+/** Hann-windowed power spectrum (radix-2, length rounded down to a power of two). */
+function powerSpectrum(x) {
+  let n = 1;
+  while (n * 2 <= x.length) n *= 2;
+  const re = new Float64Array(n), im = new Float64Array(n);
+  for (let i = 0; i < n; i++) re[i] = x[i] * (0.5 - 0.5 * Math.cos((2 * Math.PI * i) / (n - 1)));
+  for (let i = 1, j = 0; i < n; i++) {
+    let bit = n >> 1;
+    for (; j & bit; bit >>= 1) j ^= bit;
+    j ^= bit;
+    if (i < j) { [re[i], re[j]] = [re[j], re[i]]; [im[i], im[j]] = [im[j], im[i]]; }
+  }
+  for (let len = 2; len <= n; len <<= 1) {
+    const a = (-2 * Math.PI) / len;
+    for (let i = 0; i < n; i += len) for (let k = 0; k < len / 2; k++) {
+      const wr = Math.cos(a * k), wi = Math.sin(a * k);
+      const xr = re[i + k + len / 2] * wr - im[i + k + len / 2] * wi, xi = re[i + k + len / 2] * wi + im[i + k + len / 2] * wr;
+      re[i + k + len / 2] = re[i + k] - xr; im[i + k + len / 2] = im[i + k] - xi; re[i + k] += xr; im[i + k] += xi;
+    }
+  }
+  return { power: Float64Array.from({ length: n / 2 }, (_, i) => re[i] * re[i] + im[i] * im[i]), n };
+}
+/** Frequency under which 95 % of the 60 Hz–8 kHz energy lies. */
+function rolloff({ x, rate }, from, to) {
+  const { power, n } = powerSpectrum(x.subarray(Math.round(from * rate), Math.round(to * rate)));
+  const bin = rate / n, lo = Math.ceil(60 / bin), hi = Math.floor(8000 / bin);
+  let total = 0;
+  for (let i = lo; i <= hi; i++) total += power[i];
+  let sum = 0;
+  for (let i = lo; i <= hi; i++) { sum += power[i]; if (sum >= 0.95 * total) return i * bin; }
+  return hi * bin;
+}
+/**
+ * Pitch coupling during the full-throttle pull in 1st gear: how much the spectrum's 95 % rolloff scales with
+ * engine speed between two points (rpm2/rpm1 ≈ 1.8). 1.0 = the whole timbre moves with the pitch, like an
+ * instrument playing a glide (the old flute-like downshifts); lower = harmonics move under fixed exhaust resonances.
+ */
+function pitchCoupling(wav, rpmTrace) {
+  const first = rpmTrace.filter(([t, , g]) => g === 1 && t > 1);
+  const top = Math.max(...first.map(([, r]) => r));
+  const at = (target) => first.reduce((best, p) => (Math.abs(p[1] - target) < Math.abs(best[1] - target) ? p : best));
+  const a = at(top * 0.5), b = at(top * 0.9);
+  const ra = rolloff(wav, a[0] - 0.15, a[0] + 0.15), rb = rolloff(wav, b[0] - 0.15, b[0] + 0.15);
+  return { index: +(Math.log(rb / ra) / Math.log(b[1] / a[1])).toFixed(2), rpm: [a[1], b[1]], rolloffHz: [Math.round(ra), Math.round(rb)] };
+}
+function lufsSegment(file, from, to, band = '') {
+  const log = spawnSync('ffmpeg', ['-hide_banner', '-nostats', '-ss', String(from), '-t', String(to - from), '-i', file, '-af', `${band}ebur128`, '-f', 'null', '-']).stderr.toString();
   const m = log.slice(log.lastIndexOf('Summary:')).match(/I:\s+(-?[\d.]+) LUFS/);
   return m ? Number(m[1]) : null;
 }
@@ -91,12 +136,17 @@ for (const car of cars) {
     // Loudness in the same 0.8 s after each downshift starts, on the raw (not level-matched) renders.
     const lightL = lufsSegment(raw(light), ls.t, ls.t + 0.8);
     const kickL = lufsSegment(raw(kick), ks.t, ks.t + 0.8);
+    // Brightness: loudness of the 1–4 kHz band relative to the whole signal, same windows.
+    const band = 'highpass=f=1000,highpass=f=1000,lowpass=f=4000,lowpass=f=4000,';
+    const brightLight = lufsSegment(raw(light), ls.t, ls.t + 0.8, band) - lightL;
+    const brightKick = lufsSegment(raw(kick), ks.t, ks.t + 0.8, band) - kickL;
     const up = get('wot-upshifts');
+    const coupling = pitchCoupling(readWav(raw(up)), up.rpm);
     const us = up.shifts.find((s) => s.from === 1 && s.to === 2);
     const shape = upshiftShape(readWav(raw(up)), us);
     const coast = get('coast-downshifts');
     const cs = coast.shifts.find((s) => s.to < s.from && s.throttle < 0.02);
-    shiftRows.push({ car, impl, kickMinusLight: +(kickL - lightL).toFixed(1), lightShift: `${ls.from}→${ls.to} at ${Math.round(ls.throttle * 100)} %`, kickShift: `${ks.from}→${ks.to}`, ...shape, upDurationMs: Math.round(us.durationS * 1000), coastOvershootDb: coastOvershoot(readWav(raw(coast)), cs) });
+    shiftRows.push({ car, impl, kickMinusLight: +(kickL - lightL).toFixed(1), kickBrighterDb: +(brightKick - brightLight).toFixed(1), coupling, lightShift: `${ls.from}→${ls.to} at ${Math.round(ls.throttle * 100)} %`, kickShift: `${ks.from}→${ks.to}`, ...shape, upDurationMs: Math.round(us.durationS * 1000), coastOvershootDb: coastOvershoot(readWav(raw(coast)), cs) });
   }
 }
 
@@ -145,12 +195,16 @@ md += `
 Same renders, raw levels. *Kickdown − light*: loudness of the 0.8 s after a full-throttle kickdown starts minus the
 0.8 s after a light-pedal downshift starts. *Upshift dip / recovery*: the loaded 1→2 upshift's dip below the
 post-shift level and the time from the start of the shift until the sound is back within 2 dB of it (5 ms windows).
-*Coast blip*: largest rise above the pre-shift level during a coasting downshift (20 ms windows).
+*Coast blip*: largest rise above the pre-shift level during a coasting downshift (20 ms windows). *Kickdown
+brighter*: how much more of the kickdown's loudness sits in 1–4 kHz than the light downshift's. *Pitch coupling*:
+during the full-throttle pull in 1st gear, how the spectrum's 95 % rolloff scales with engine speed between half and
+nine-tenths of the gear's top rpm — 1.0 means the whole timbre moves with the pitch like an instrument playing a glide
+(the old flute-like downshifts); lower means harmonics move under fixed exhaust resonances, as in a real exhaust.
 
-| Car | Voice | Light-pedal downshift | Kickdown | Kickdown − light (LU) | 1→2 upshift (sim duration) | Dip (dB) | Recovered (ms) | Coast blip (dB) |
-|---|---|---|---|---|---|---|---|---|
+| Car | Voice | Light-pedal downshift | Kickdown | Kickdown − light (LU) | Kickdown brighter (dB) | Pitch coupling | 1→2 upshift (sim) | Dip (dB) | Recovered (ms) | Coast blip (dB) |
+|---|---|---|---|---|---|---|---|---|---|---|
 `;
-for (const r of shiftRows) md += `| ${carName[r.car] ?? r.car} | ${r.impl} | ${r.lightShift} | ${r.kickShift} | ${f1(r.kickMinusLight)} | ${r.upDurationMs} ms | ${f1(r.dipDb)} | ${r.recoveredMs} | ${f1(r.coastOvershootDb)} |\n`;
+for (const r of shiftRows) md += `| ${carName[r.car] ?? r.car} | ${r.impl} | ${r.lightShift} | ${r.kickShift} | ${f1(r.kickMinusLight)} | ${f1(r.kickBrighterDb)} | ${r.coupling.index.toFixed(2)} (${r.coupling.rpm.join('→')} rpm: ${r.coupling.rolloffHz.join('→')} Hz) | ${r.upDurationMs} ms | ${f1(r.dipDb)} | ${r.recoveredMs} | ${f1(r.coastOvershootDb)} |\n`;
 
 md += `
 ## Full-roster loudness at comparable load

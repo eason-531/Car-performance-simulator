@@ -25,17 +25,29 @@ export interface Scenario {
   durationS: number;
   /** Shifts that started during the recording: start time (s), from → to gear, pedal at the start. */
   shifts: { t: number; from: number; to: number; throttle: number; durationS: number }[];
+  /** Paddle requests made by the script, accepted or refused (with the simulator's reason). */
+  requests: { t: number; direction: 1 | -1; ok: boolean; reason?: string }[];
 }
 
-export type ScenarioId = 'light-downshift' | 'kickdown' | 'wot-upshifts' | 'idle-rev-lift' | 'coast-downshifts';
+export type ScenarioId = 'light-downshift' | 'kickdown' | 'wot-upshifts' | 'idle-rev-lift' | 'coast-downshifts' | 'paddle-downshifts';
 
 const FRAME_S = 1 / 60;
 
-type Pedals = (t: number, speedKmh: number, cruise: number) => { throttle: number; brake: number };
+export type Pedals = (t: number, speedKmh: number, cruise: number) => { throttle: number; brake: number };
 
-function record(spec: VehicleSpec, settleKmh: number | null, durationS: number, pedals: Pedals): Omit<Scenario, 'id' | 'title'> {
+/** Paddle requests at fixed times (manual mode from the start of the recording). */
+export type Paddles = readonly { t: number; direction: 1 | -1 }[];
+
+function record(spec: VehicleSpec, settleKmh: number | null, durationS: number, pedals: Pedals, paddles: Paddles = []): Omit<Scenario, 'id' | 'title'> {
+  return recordDrive(spec, settleKmh, durationS, pedals, paddles);
+}
+
+/** A scripted drive (cruise speed to settle at, or a standing start when null), with optional paddle requests. */
+export function recordDrive(spec: VehicleSpec, settleKmh: number | null, durationS: number, pedals: Pedals, paddles: Paddles = []): Omit<Scenario, 'id' | 'title'> {
   const vehicle = buildSimVehicle(spec);
   const sim = new VehicleSimulator(vehicle, 'auto');
+  const requests: Scenario['requests'] = [];
+  let nextPaddle = 0;
   const applied = { throttle: 0, brake: 0 };
   const step = (want: { throttle: number; brake: number }) => {
     const max = PEDAL_RATE * FIXED_DT;
@@ -59,6 +71,7 @@ function record(spec: VehicleSpec, settleKmh: number | null, durationS: number, 
   } else {
     for (let i = 0; i < 1000; i++) step({ throttle: 0, brake: 1 });
   }
+  if (paddles.length > 0) sim.shiftMode = 'manual';
   const frames: ScenarioFrame[] = [];
   const shifts: Scenario['shifts'] = [];
   let next = 0;
@@ -66,8 +79,17 @@ function record(spec: VehicleSpec, settleKmh: number | null, durationS: number, 
   let wasShifting = false;
   const steps = Math.round(durationS / FIXED_DT);
   for (let i = 0; i <= steps; i++) {
+    while (nextPaddle < paddles.length && paddles[nextPaddle].t <= t + 1e-9) {
+      const r = sim.requestShift(paddles[nextPaddle].direction);
+      requests.push({ t, direction: paddles[nextPaddle].direction, ok: r.ok, ...(r.reason ? { reason: r.reason } : {}) });
+      nextPaddle++;
+    }
     const s = sim.state;
     if (s.shift && !wasShifting) shifts.push({ t, from: s.shift.from, to: s.shift.to, throttle: applied.throttle, durationS: s.shift.duration });
+    // A shift that starts the step after another ends still counts (consecutive accepted shifts).
+    if (s.shift && wasShifting && shifts.length > 0 && (shifts[shifts.length - 1].from !== s.shift.from || shifts[shifts.length - 1].to !== s.shift.to)) {
+      shifts.push({ t, from: s.shift.from, to: s.shift.to, throttle: applied.throttle, durationS: s.shift.duration });
+    }
     wasShifting = !!s.shift;
     if (t >= next - 1e-9) {
       frames.push({
@@ -88,7 +110,7 @@ function record(spec: VehicleSpec, settleKmh: number | null, durationS: number, 
     if (i < steps) step(pedals(t, msToKmh(s.speed), cruise()));
     t += FIXED_DT;
   }
-  return { frames, shifts, durationS };
+  return { frames, shifts, requests, durationS };
 }
 
 const ramp = (t: number, t0: number, value: number) => (t < t0 ? null : value);
@@ -115,10 +137,23 @@ export function scenario(spec: VehicleSpec, id: ScenarioId): Scenario {
     case 'idle-rev-lift':
       // Idle, full-throttle pull, lift (overrun, diverter valve), coast.
       return { id, title: 'Idle, full-throttle pull, lift-off and coast', ...record(spec, null, 8, (t) => ({ throttle: t < 1.5 ? 0 : t < 4.5 ? 1 : 0, brake: 0 })) };
+    case 'paddle-downshifts': {
+      // Manual mode at 100 km/h, light throttle: three accepted paddle downshifts in quick succession, plus a
+      // request during a shift ("Shift in progress") and a final one into an over-rev ("Over-rev protection").
+      return { id, title: 'Paddle downshifts (100 km/h, light throttle, with refused requests)', ...record(spec, 100, 5, PADDLE_PEDALS, PADDLE_REQUESTS) };
+    }
     case 'coast-downshifts':
       // Off the pedal from 100 km/h with light braking: coasting downshifts.
       return { id, title: 'Coasting downshifts (100 km/h, light braking)', ...record(spec, 100, 7, (t, _v, hold) => ({ throttle: t < 0.8 ? hold : 0, brake: t < 0.8 ? 0 : 0.25 })) };
   }
 }
 
-export const SCENARIO_IDS: readonly ScenarioId[] = ['light-downshift', 'kickdown', 'wot-upshifts', 'idle-rev-lift', 'coast-downshifts'];
+/** The paddle scenario's requests: accepted downshifts in quick succession, plus requests the simulator refuses. */
+export const PADDLE_REQUESTS: Paddles = [
+  { t: 0.6, direction: -1 }, { t: 0.66, direction: -1 },
+  { t: 1.08, direction: -1 }, { t: 2.2, direction: -1 }, { t: 2.25, direction: -1 },
+  { t: 3.2, direction: -1 }, { t: 3.8, direction: -1 },
+];
+export const PADDLE_PEDALS: Pedals = (_t, _v, hold) => ({ throttle: Math.min(hold, 0.15), brake: 0 });
+
+export const SCENARIO_IDS: readonly ScenarioId[] = ['light-downshift', 'kickdown', 'paddle-downshifts', 'wot-upshifts', 'idle-rev-lift', 'coast-downshifts'];

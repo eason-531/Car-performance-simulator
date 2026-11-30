@@ -71,6 +71,7 @@ export class EngineSynth implements Synth {
   private readonly crackBank: Float64Array;
 
   private target: Controls = { ...IDLE_CONTROLS };
+  private primed = false;
   private phase = 0;
   private time = 0;
   private rpm = 0;
@@ -87,6 +88,8 @@ export class EngineSynth implements Synth {
 
   // shift state
   private shiftActive = false;
+  private shiftFrom = 0;
+  private shiftTo = 0;
   private shiftKind: ShiftKind = 'up-load';
   private shiftLoad = 0;
   private shiftT0 = 0;
@@ -94,6 +97,7 @@ export class EngineSynth implements Synth {
   private blatPending = 0;
   private blatArmed = false;
   private clunkArmed = false;
+  private settleArmed = false;
   private pull = 0;
 
   // envelopes
@@ -107,6 +111,7 @@ export class EngineSynth implements Synth {
   private whistlePhase = 0;
   private scPhase = 0;
   private clunkPhase = 0;
+  private clunkSoft = false;
   private flutterPhase = 0;
 
   // filters
@@ -143,6 +148,7 @@ export class EngineSynth implements Synth {
   private readonly dTick: number;
   private readonly dInj: number;
   private readonly dClunk: number;
+  private readonly dClunkSoft: number;
   private readonly dClick: number;
   private readonly dBov: number;
   private readonly dSweep: number;
@@ -211,6 +217,7 @@ export class EngineSynth implements Synth {
     this.dTick = decay(0.0006);
     this.dInj = decay(0.0004);
     this.dClunk = decay(0.035);
+    this.dClunkSoft = decay(0.07);
     this.dClick = decay(0.0025);
     this.dBov = decay(0.2);
     this.dSweep = decay(0.16);
@@ -222,13 +229,28 @@ export class EngineSynth implements Synth {
 
   setControls(c: Controls): void {
     this.target = c;
+    if (!this.primed) {
+      // Start where the car is: no sweep up from 0 rpm when a voice is created (unmute, car change, tab return).
+      this.primed = true;
+      this.rpm = Math.max(0, c.rpm);
+      this.thr = clamp01(c.throttle);
+      this.map = Math.max(0.2, c.map);
+      this.thrPrev = this.thr;
+      this.thrPeak = this.thr;
+      this.fill = clamp01((this.map - 0.3) / (Math.max(this.v.maxMapBar, ATMOSPHERE) - 0.3));
+      this.spool = this.v.turbo ? clamp01((this.map - ATMOSPHERE) / Math.max(0.05, this.v.maxMapBar - ATMOSPHERE)) : 0;
+      this.overrun = c.throttle < 0.03 && c.rpm > this.v.idleRpm * 1.4;
+    }
   }
 
   /** Shift bookkeeping once per block: start/finish and the pedal-dependent kind. */
   private updateShift(): void {
     const c = this.target;
-    if (c.shift >= 0 && c.shiftTo !== c.shiftFrom && this.v.gearbox.handoff !== 'cvt') {
-      if (!this.shiftActive) {
+    if (c.shift >= 0 && c.shiftTo !== c.shiftFrom) {
+      // A new shift (or one that follows another with no gap) starts its own choreography.
+      if (!this.shiftActive || c.shiftFrom !== this.shiftFrom || c.shiftTo !== this.shiftTo) {
+        this.shiftFrom = c.shiftFrom;
+        this.shiftTo = c.shiftTo;
         this.shiftActive = true;
         const up = c.shiftTo > c.shiftFrom;
         const thr = Math.max(this.thr, c.throttle);
@@ -238,6 +260,7 @@ export class EngineSynth implements Synth {
         this.shiftT0 = this.time - clamp01(c.shift) * this.shiftDur;
         this.blatArmed = true;
         this.clunkArmed = true;
+        this.settleArmed = true;
       }
     } else if (this.shiftActive) {
       this.shiftActive = false;
@@ -290,25 +313,17 @@ export class EngineSynth implements Synth {
       let blip = 0;
       let rough = 0;
       let thrScale = 1;
+      let pitch = 1;
       if (this.shiftActive) {
         const p = clamp01((this.time - this.shiftT0) / this.shiftDur);
         if (this.shiftKind === 'down-light' && p < 0.5 && this.thr > 0.8) this.shiftKind = 'kickdown';
         const load = this.shiftLoad;
         const kind = this.shiftKind;
+        const down = kind === 'down-coast' || kind === 'down-light' || kind === 'kickdown';
         switch (g.handoff) {
           case 'converter':
             if (kind === 'up-load') cm = 1 - g.retard * load * Math.sin(Math.PI * p) ** 1.2;
             else if (kind === 'up-light') cm = 1 - 0.3 * g.retard * Math.sin(Math.PI * p);
-            else if (kind === 'kickdown') {
-              // Converter flare: the engine runs ahead under full load and sounds rough, then a short
-              // torque-management dip as the on-coming clutch grabs.
-              rough = 0.55 * (1 - smoothstep(0.7, 1, p));
-              cm = 1 - 0.3 * bell(p, 0.9, 0.1);
-            } else {
-              // Coast and light-pedal downshifts: the converter smooths the change. A gentle swell only.
-              cm = 1 + (kind === 'down-light' ? 0.05 : 0.02) * Math.sin(Math.PI * p);
-              blip = g.blip * (kind === 'down-coast' ? 0.5 : 0.65) * bell(p, 0.4, 0.35);
-            }
             break;
           case 'dual-clutch':
           case 'multi-clutch': {
@@ -320,53 +335,45 @@ export class EngineSynth implements Synth {
                 this.blatArmed = false;
                 if (g.blat > 0 && load > 0.45) this.blatPending = g.blat > 0.6 ? 3 : 2;
               }
-              if (this.clunkArmed && p >= 0.1) this.triggerClunk(0.55 * g.clunk);
+              if (this.clunkArmed && p >= 0.1) this.triggerClunk(0.55 * g.clunk, false);
             } else if (kind === 'up-light') {
               cm = 1 - 0.28 * bell(p, 0.2, 0.16);
-              if (this.clunkArmed && p >= 0.12) this.triggerClunk(0.3 * g.clunk);
-            } else if (kind === 'kickdown') {
-              blip = g.blip * 0.35 * bell(p, 0.4, 0.35);
-              rough = 0.3 * (1 - smoothstep(0.78, 0.86, p));
-              cm = 1 - 0.55 * bell(p, 0.89, 0.045);
-              if (this.clunkArmed && p >= 0.88) this.triggerClunk(g.clunk);
-            } else {
-              // Pre-selected lower gear, throttle blip to match revs, crisp swap with a brief torque handoff.
-              blip = g.blip * (kind === 'down-coast' ? 1 : 0.6) * bell(p, 0.4, 0.3);
-              cm = 1 - 0.3 * bell(p, 0.88, 0.05);
-              if (this.clunkArmed && p >= 0.84) this.triggerClunk(0.6 * g.clunk);
+              if (this.clunkArmed && p >= 0.12) this.triggerClunk(0.3 * g.clunk, false);
             }
             break;
           }
           case 'single-clutch':
-            if (kind === 'up-load' || kind === 'up-light') {
+            if (!down) {
               cm = 1 - 0.95 * trapezoid(p, 0.02, 0.08, 0.68, 0.84);
               thrScale = 1 - trapezoid(p, 0.02, 0.08, 0.68, 0.84);
               if (this.blatArmed && p >= 0.76) {
                 this.blatArmed = false;
                 if (g.blat > 0 && load > 0.45) this.blatPending = 2;
               }
-              if (this.clunkArmed && p >= 0.78) this.triggerClunk(g.clunk);
+              if (this.clunkArmed && p >= 0.78) this.triggerClunk(g.clunk, false);
             } else {
               thrScale = 1 - trapezoid(p, 0.02, 0.1, 0.7, 0.85);
-              blip = g.blip * bell(p, 0.45, 0.32);
-              if (this.clunkArmed && p >= 0.84) this.triggerClunk(0.7 * g.clunk);
             }
             break;
           case 'clutch':
             // The driver comes off the throttle while the clutch is open.
             thrScale = 1 - trapezoid(p, 0.03, 0.12, 0.7, 0.9);
-            if (kind === 'up-load' || kind === 'up-light') {
-              if (this.blatArmed && p >= 0.82) {
-                this.blatArmed = false;
-                if (g.blat > 0 && load > 0.5) this.blatPending = 1;
-              }
-            } else {
-              blip = g.blip * bell(p, 0.42, 0.33);
+            if (!down && this.blatArmed && p >= 0.82) {
+              this.blatArmed = false;
+              if (g.blat > 0 && load > 0.5) this.blatPending = 1;
             }
-            if (this.clunkArmed && p >= 0.86) this.triggerClunk(0.5 * g.clunk);
             break;
           case 'cvt':
+            // Simulated CVT steps: a soft dip on the way up, a small blip on a paddle step down.
+            if (!down) cm = 1 - 0.18 * (0.4 + 0.6 * load) * Math.sin(Math.PI * p);
             break;
+        }
+        if (down) {
+          const r = this.revMatch(p, kind, g.handoff);
+          cm *= r.cm;
+          blip = Math.max(blip, r.blip);
+          rough += r.rough;
+          pitch = r.pitch;
         }
       }
       if (this.pull > 0.001) {
@@ -375,8 +382,12 @@ export class EngineSynth implements Synth {
       }
 
       // --- driver demand, overrun, turbo state ------------------------------
-      const thrEff = Math.max(this.thr * thrScale, blip * 0.8);
-      const fillEff = Math.max(this.fill * (thrScale < 1 ? thrScale : 1), blip);
+      // A blip opens part of the remaining throttle on top of the driver's pedal, so a rev match is heard
+      // from a light pedal as well as from a coast.
+      const thrBase = this.thr * thrScale;
+      const thrEff = thrBase + (1 - thrBase) * blip * 0.8;
+      const fillBase = this.fill * (thrScale < 1 ? thrScale : 1);
+      const fillEff = fillBase + (1 - fillBase) * blip;
       if (this.overrun) {
         if (thrEff > 0.06 || rpm < idle * 1.22) this.overrun = false;
       } else if (thrEff < 0.03 && rpm > idle * 1.4) {
@@ -399,7 +410,7 @@ export class EngineSynth implements Synth {
       this.bovCooldown -= dt;
 
       // --- crank and firing pulses --------------------------------------------
-      const cps = rpm / 120;
+      const cps = (rpm * pitch) / 120;
       this.phase += cps * dt;
       if (this.phase >= 1) this.phase -= Math.floor(this.phase);
       const firing = !this.overrun && this.cut < 0.5;
@@ -560,9 +571,9 @@ export class EngineSynth implements Synth {
       // --- gearbox engagement ---------------------------------------------------
       let clunk = 0;
       if (this.clunkEnv > 1e-4) {
-        this.clunkPhase += 72 * dt;
-        clunk = Math.sin(2 * Math.PI * this.clunkPhase) * this.clunkEnv * 0.045;
-        this.clunkEnv *= this.dClunk;
+        this.clunkPhase += (this.clunkSoft ? 52 : 72) * dt;
+        clunk = Math.sin(2 * Math.PI * this.clunkPhase) * this.clunkEnv * (this.clunkSoft ? 0.06 : 0.045);
+        this.clunkEnv *= this.clunkSoft ? this.dClunkSoft : this.dClunk;
       }
       if (this.clickEnv > 1e-4) {
         clunk += this.clickHp.process(noise.next()) * this.clickEnv * 0.022;
@@ -576,13 +587,53 @@ export class EngineSynth implements Synth {
     }
   }
 
-  private triggerClunk(level: number): void {
+  /**
+   * Driveline take-up. Crisp: a click and a short 72 Hz knock (dual-clutch, automated manual).
+   * Soft: a rounder, lower and longer thump without the click (torque converter, manual).
+   */
+  private triggerClunk(level: number, soft: boolean): void {
     this.clunkArmed = false;
     if (level <= 0) return;
     // A loaded driveline takes up its lash harder.
     const scaled = level * (0.3 + 0.7 * Math.max(this.fill, this.thr));
     this.clunkEnv = scaled;
-    this.clickEnv = scaled;
+    this.clickEnv = soft ? 0 : scaled;
+    this.clunkSoft = soft;
     this.clunkPhase = 0;
   }
+
+  /**
+   * Downshift rev match and settle, shared by every stepped gearbox.
+   *
+   * The engine is blipped while the lower gear is selected (a short, textured burst: rougher combustion,
+   * a touch of rpm overshoot), then settles as the lower gear takes up: the blip falls away, a brief
+   * dip and a take-up thump, then steady pull in the new gear. "Round" (torque converter, manual heel
+   * and toe, CVT) spreads the blip and the settle out and thumps softly; "quick" (dual-clutch,
+   * automated manual) keeps both short and engages with a click. A kickdown is already at full load:
+   * it keeps the texture, overshoot and settle without an extra blip.
+   */
+  private revMatch(p: number, kind: ShiftKind, handoff: EngineVoicing['gearbox']['handoff']): { cm: number; blip: number; rough: number; pitch: number } {
+    const g = this.v.gearbox;
+    const quick = handoff === 'dual-clutch' || handoff === 'multi-clutch' || handoff === 'single-clutch';
+    const cvt = handoff === 'cvt';
+    const shape = quick
+      ? { centre: 0.34, half: 0.22, settle: 0.86, settleHalf: 0.06, depth: 0.4, texture: 0.5, overshoot: 0.03 }
+      : { centre: 0.38, half: 0.32, settle: 0.84, settleHalf: 0.13, depth: 0.24, texture: 0.32, overshoot: 0.016 };
+    const amount = kind === 'kickdown' ? 0 : (kind === 'down-coast' ? 0.72 : 0.6) * (cvt ? 0.4 : g.blip);
+    const burst = bell(p, shape.centre, shape.half);
+    const blip = amount * burst;
+    // The settle: blip gone, a dip as the gear takes up, then a little extra pull as the driveline loads.
+    const cm = 1 - shape.depth * bell(p, shape.settle, shape.settleHalf) * (cvt ? 0.4 : 1) + 0.06 * bell(p, shape.settle + 2 * shape.settleHalf, shape.settleHalf);
+    const rough = shape.texture * (kind === 'kickdown' ? 0.8 : Math.min(1, amount * 2)) * bell(p, shape.centre, shape.half * 1.2);
+    const pitch = 1 + shape.overshoot * (kind === 'kickdown' ? 0.5 : Math.min(1, amount * 2)) * bell(p, shape.centre + shape.half * 0.8, shape.half * 0.9);
+    if (this.settleArmed && p >= shape.settle - shape.settleHalf * 0.5) {
+      this.settleArmed = false;
+      this.clunkArmed = false;
+      if (!cvt) this.triggerClunk(quick ? Math.max(0.35, g.clunk) : 0.45, !quick);
+      // A dual-clutch on a sporty exhaust lets one burble through on the blip.
+      if (quick && g.blat > 0.55 && kind !== 'kickdown') this.blatPending = Math.max(this.blatPending, 1);
+    }
+    return { cm, blip, rough, pitch };
+  }
+
 }

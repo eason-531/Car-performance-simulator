@@ -1,4 +1,5 @@
-import { CONTROL_NAMES, PROCESSOR_NAME, type Controls, type Synth, type Voicing } from './dsp/types';
+import { TruePeakLimiter } from './dsp/limiter';
+import { CONTROL_NAMES, LIMITER_NAME, PROCESSOR_NAME, type Controls, type Synth, type Voicing } from './dsp/types';
 import { FrameMapper, type SoundFrame } from './frames';
 import type { SoundProfile } from './profile';
 import { createSynth } from './render';
@@ -6,9 +7,13 @@ import workletUrl from './engineWorklet.ts?worker&url';
 
 export type { SoundFrame } from './frames';
 
-/** Shared output: every voice feeds `input`; a gentle limiter keeps two cars (Drag) from clipping. */
+/**
+ * Shared output: every voice feeds `input`; `preLimiter` is the mix (voices plus ambience) the loudness
+ * target refers to; a true-peak limiter then holds the final output under −1 dBTP (Drag runs two cars).
+ */
 export interface AudioBus {
   input: AudioNode;
+  preLimiter: AudioNode;
   /** Voices run in an AudioWorklet, or on the main thread where worklets are unavailable. */
   worklet: boolean;
 }
@@ -48,37 +53,49 @@ function ambience(context: BaseAudioContext): AudioBuffer {
   return buffer;
 }
 
-/** Master bus: dry + a little ambience → limiter → destination. */
-export function createBus(context: BaseAudioContext, worklet: boolean): AudioBus & { dispose(): void } {
+/** Master bus: voices + a little ambience → (pre-limiter mix) → true-peak limiter → destination. */
+export function createBus(context: BaseAudioContext, worklet: boolean, destination: AudioNode = context.destination): AudioBus & { dispose(): void } {
   const input = context.createGain();
-  // DynamicsCompressorNode adds automatic makeup gain (about +2 dB at these settings); take it back at the input
-  // so the app's level stays at the calibrated target.
-  input.gain.value = 10 ** (-2.1 / 20);
-  const limiter = context.createDynamicsCompressor();
-  limiter.threshold.value = -6;
-  limiter.knee.value = 6;
-  limiter.ratio.value = 12;
-  limiter.attack.value = 0.003;
-  limiter.release.value = 0.2;
+  const preLimiter = context.createGain();
   const wet = context.createGain();
-  // The convolver normalizes its impulse response; this keeps the ambience about 12 dB under the dry voice.
+  // The convolver normalizes its impulse response; this keeps the ambience about 12 dB under the dry voices.
   wet.gain.value = 0.04;
-  input.connect(limiter);
+  input.connect(preLimiter);
   try {
     const reverb = context.createConvolver();
     reverb.buffer = ambience(context);
-    input.connect(reverb).connect(wet).connect(limiter);
+    input.connect(reverb).connect(wet).connect(preLimiter);
   } catch {
     // No convolver (very old engines): dry only.
   }
-  limiter.connect(context.destination);
+  let limiter: AudioNode;
+  if (worklet) {
+    limiter = new AudioWorkletNode(context, LIMITER_NAME, {
+      numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2], channelCount: 2, channelCountMode: 'explicit',
+    });
+  } else {
+    const peak = new TruePeakLimiter(context.sampleRate);
+    const node = context.createScriptProcessor(1024, 2, 2);
+    node.onaudioprocess = (event) => {
+      const l = event.outputBuffer.getChannelData(0);
+      const r = event.outputBuffer.getChannelData(1);
+      l.set(event.inputBuffer.getChannelData(0));
+      r.set(event.inputBuffer.getChannelData(1));
+      peak.process(l, r, 0, l.length);
+    };
+    limiter = node;
+  }
+  preLimiter.connect(limiter).connect(destination);
   return {
     input,
+    preLimiter,
     worklet,
     dispose() {
       input.disconnect();
-      limiter.disconnect();
+      preLimiter.disconnect();
       wet.disconnect();
+      if (limiter instanceof ScriptProcessorNode) limiter.onaudioprocess = null;
+      limiter.disconnect();
     },
   };
 }
@@ -104,23 +121,27 @@ export class PowertrainVoice {
     bus: AudioBus,
     voicing: Voicing,
     profile: SoundProfile,
-    options: { trimDb: number; seed: number; pan?: number; timeScale?: number },
+    options: { trimDb: number; seed: number; pan?: number; timeScale?: number; initial?: SoundFrame | null },
   ) {
     this.mapper = new FrameMapper(profile, options.timeScale ?? 1);
     this.output = context.createGain();
     this.output.gain.value = 0;
+    // Start at the car's current state (no sweep up from rest when the voice is created).
+    const initial = options.initial ? this.mapper.controls(options.initial, context.currentTime) : undefined;
     if (bus.worklet) {
       const node = new AudioWorkletNode(context, PROCESSOR_NAME, {
         numberOfInputs: 0,
         numberOfOutputs: 1,
         outputChannelCount: [2],
-        processorOptions: { voicing, seed: options.seed },
+        processorOptions: { voicing, seed: options.seed, initial },
+        parameterData: initial,
       });
       this.node = node;
       this.params = new Map(CONTROL_NAMES.map((name) => [name, node.parameters.get(name)!]));
       this.synth = null;
     } else {
       const synth = createSynth(voicing, context.sampleRate, options.seed);
+      if (initial) synth.setControls(initial);
       const node = context.createScriptProcessor(1024, 0, 2);
       node.onaudioprocess = (event) => {
         const out = event.outputBuffer;

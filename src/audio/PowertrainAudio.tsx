@@ -138,6 +138,11 @@ export function PowertrainSound({ spec, frame, virtualShift = false, pan = 0, ti
     key: voicingKey(spec, virtualShift),
   }), [spec, virtualShift]);
   const current = useRef<PowertrainVoice | null>(null);
+  // The latest frame, so a voice created later (unmute, tab return, car change) starts from it.
+  const latest = useRef<SoundFrame | null>(frame);
+  useLayoutEffect(() => {
+    latest.current = frame;
+  });
 
   useLayoutEffect(() => {
     if (!ready || !audible) return;
@@ -146,6 +151,7 @@ export function PowertrainSound({ spec, frame, virtualShift = false, pan = 0, ti
       seed: seedFor(voice.key),
       pan,
       timeScale,
+      initial: latest.current,
     });
     current.current = v;
     return () => {
