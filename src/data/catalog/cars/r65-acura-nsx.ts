@@ -1,9 +1,9 @@
 import { buildSpec, staggered } from '../build';
 import type { CatalogEntry } from '../types';
 
-/** Fitted to the Car and Driver 0–60 mph and ¼-mile trap (timing basis unconfirmed; rollout basis used). */
-const GRIP = 0.85;
-const EFF = 0.81;
+/** Fitted to the Car and Driver 0–60 mph and ¼ mile (timing basis unconfirmed; rollout basis used), with per-axle hybrid traction. */
+const GRIP = 0.95;
+const EFF = 0.8;
 
 
 /** Roster #65: 2017 Acura NSX NSX (US). */
@@ -110,7 +110,7 @@ export const entry: CatalogEntry = {
     tires: { sizes: [staggered('r19r20', '245/35 R19 front, 305/30 R20 rear', { widthMm: 245, aspectPct: 35, rimIn: 19 }, { widthMm: 305, aspectPct: 30, rimIn: 20 }, 'Assumed standard fitment')], compound: 'uhp', gripScale: GRIP },
     speedLimiterKmh: 307,
     factory: { topSpeedKmh: 307 },
-    hybrid: { description: 'Sport Hybrid SH-AWD: direct-drive motor between engine and 9DCT; Twin Motor Unit on the front axle', inputMotor: { peakPowerKw: 35, peakTorqueNm: 148, maxRpm: 7600 }, axleMotors: [{ axle: 'front', peakPowerKw: 27, peakTorqueNm: 73, maxRpm: 16000, reduction: 8.05 }, { axle: 'front', peakPowerKw: 27, peakTorqueNm: 73, maxRpm: 16000, reduction: 8.05 }], systemPowerKw: 427, batteryPowerKw: 89 },
+    hybrid: { description: 'Sport Hybrid SH-AWD: direct-drive motor between engine and 9DCT; Twin Motor Unit on the front axle', engineFrontShare: [0, 0], inputMotor: { peakPowerKw: 35, peakTorqueNm: 148, maxRpm: 7600 }, axleMotors: [{ axle: 'front', peakPowerKw: 27, peakTorqueNm: 73, maxRpm: 16000, reduction: 8.05 }, { axle: 'front', peakPowerKw: 27, peakTorqueNm: 73, maxRpm: 16000, reduction: 8.05 }], systemPowerKw: 427, batteryPowerKw: 89 },
     provenance: [
       { parameter: 'System output', value: '573 hp (427 kW), 476 lb-ft', status: 'reported', source: 'Acura system rating as transcribed in this entry' },
       { parameter: 'Gear ratios', value: '9DCT 3.838/2.433/1.778/1.428/1.211/1.038/0.881/0.747/0.634, rear axle 3.583', status: 'reported', source: 'Acura power-unit press kit as transcribed in this entry' },
@@ -122,8 +122,8 @@ export const entry: CatalogEntry = {
       { parameter: 'Tire size', value: '245/35 R19 front, 305/30 R20 rear', status: 'estimated', source: 'Recalled published figure; not verified from a reachable source (bounded estimate)' },
       { parameter: 'Dimensions', value: '4,487 × 1,939 × 1,204 mm, WB 2,630 mm', status: 'estimated', source: 'Recalled published figure; not verified from a reachable source (bounded estimate)' },
       { parameter: 'Top speed', value: '307 km/h (191 mph)', status: 'estimated', source: 'Recalled published figure; not verified from a reachable source (bounded estimate)' },
-      { parameter: 'Tire grip calibration', value: `×${GRIP}`, status: 'estimated', source: 'Fitted to the Car and Driver 0–60 mph 3.1 s (rollout basis; the test\'s basis is unconfirmed): sim 3.09 s rollout, 3.36 s brake-release' },
-      { parameter: 'Drivetrain efficiency', value: `${Math.round(EFF * 1000) / 10} %`, status: 'estimated', source: 'Fitted to the Car and Driver ¼ mile 11.2 s @ 126 mph: sim 11.18 s @ 126.4 mph (rollout)' },
+      { parameter: 'Tire grip calibration', value: `×${GRIP}`, status: 'estimated', source: 'Fitted to the Car and Driver 0–60 mph 3.1 s (rollout basis; the test\'s basis is unconfirmed) with per-axle traction (engine and direct-drive motor on the rear axle\'s grip, Twin Motor Unit on the front axle\'s): sim 3.09 s rollout. Was ×0.85 under a pooled-grip model' },
+      { parameter: 'Drivetrain efficiency', value: `${Math.round(EFF * 1000) / 10} %`, status: 'estimated', source: 'Fitted to the Car and Driver ¼ mile 11.2 s @ 126 mph: sim 11.19 s @ 125.9 mph (rollout)' },
     ],
   }),
 };

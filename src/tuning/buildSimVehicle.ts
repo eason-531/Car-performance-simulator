@@ -154,6 +154,7 @@ function buildSimHybrid(spec: VehicleSpec): SimHybrid {
     systemPowerW: h.systemPowerKw * 1000,
     batteryPowerW: h.batteryPowerKw * 1000,
     axleEfficiency: HYBRID_AXLE_EFFICIENCY,
+    engineFrontShare: (h.axleMotors?.length ?? 0) > 0 ? (h.engineFrontShare ?? frontShareRange(spec)) : null,
   };
 }
 

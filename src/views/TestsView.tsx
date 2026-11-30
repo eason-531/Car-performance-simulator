@@ -12,6 +12,7 @@ import { assignSeries } from '../lib/colors';
 import { fmt, fmtSeconds, fmtSigned } from '../lib/format';
 import { computeDyno } from '../physics/dyno';
 import { electricGearCount } from '../physics/electric';
+import { isContinuousCvt } from '../physics/gearbox';
 import type { TimingBasis } from '../physics/metrics';
 import { launchThrottle, runAccelerationRun, sampleAt, type LaunchTechnique, type TraceSample } from '../physics/runners';
 import { useApp } from '../state/AppState';
@@ -97,6 +98,8 @@ export function TestsView() {
 
   // Electric cars: motor speed and motor power (with any published boost window) in place of engine speed and turbo boost.
   const el = vehicle.electric;
+  // Continuous e-CVT: no steps to report (the simulated step number is internal).
+  const continuous = isContinuousCvt(vehicle.transmission);
   const boostSpec = spec.electric?.boost;
   const boostStart = el ? result.trace.find((p) => p.boostActive) : undefined;
   const boostEnd = boostStart ? [...result.trace].reverse().find((p) => p.boostActive) : undefined;
@@ -197,7 +200,7 @@ export function TestsView() {
               <div className="tests__live-meta">
                 {el
                   ? `${fmt(live.t, 1)} s${electricGearCount(el) > 1 ? ` · Gear ${live.gear}` : ''} · motor ${fmt(Math.round(live.rpm / 10) * 10)} rpm · ${fmt(live.powerKw ?? 0)} kW${live.boostActive ? ' · boost' : ''}`
-                  : `${fmt(live.t, 1)} s · Gear ${live.gear} · ${fmt(Math.round(live.rpm / 10) * 10)} rpm`}
+                  : `${fmt(live.t, 1)} s${continuous ? ' · e-CVT' : ` · Gear ${live.gear}`} · ${fmt(Math.round(live.rpm / 10) * 10)} rpm`}
               </div>
               <div className="progress">
                 <div className="progress__fill" style={{ transform: `scaleX(${live.t / result.durationS})`, background: main.color }} />
@@ -291,7 +294,7 @@ export function TestsView() {
       <div className="grid-2">
         <Panel
           title={el ? (el.motors.length > 1 ? 'Rear motor speed' : 'Motor speed') : 'Engine speed'}
-          subtitle={el ? (electricGearCount(el) > 1 ? 'Two-speed axle changes' : 'Single-speed reduction') : 'Shift pattern'}
+          subtitle={el ? (electricGearCount(el) > 1 ? 'Two-speed axle changes' : 'Single-speed reduction') : continuous ? 'Continuous e-CVT (no shifts)' : 'Shift pattern'}
         >
           <LineChart
             ariaLabel={el ? 'Motor speed versus time' : 'Engine speed versus time'}

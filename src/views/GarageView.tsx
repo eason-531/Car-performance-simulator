@@ -10,6 +10,7 @@ import { getTireCompound } from '../data/tires';
 import { fmt, fmtSeconds, ordinalGear } from '../lib/format';
 import { DRIVER_MASS_KG } from '../physics/constants';
 import { topSpeedBreakdown } from '../physics/dyno';
+import { isContinuousCvt } from '../physics/gearbox';
 import { topSpeedText } from '../lib/topSpeed';
 import { kmhToMs, radSToRpm } from '../physics/units';
 import { useApp } from '../state/AppState';
@@ -427,7 +428,13 @@ function SimSpecs({ entry }: { entry: CatalogEntry }) {
             )}
             <h3 className="spec-list__group">Driveline</h3>
             <Spec label="Transmission" value={t.name} />
-            {t.cvt && (
+            {t.cvt && isContinuousCvt(t) && (
+              <Spec
+                label="CVT ratio span"
+                value={`${t.cvt.ratioLow.toFixed(3)}–${t.cvt.ratioHigh.toFixed(3)} · up to ${t.cvt.ratioRatePerS} ratio/s · continuous (no stepped program, Manual mode or paddles); full throttle holds ≈ ${fmt(t.cvt.partThrottleRpm[1])} rpm. Power split approximated by the CVT model`}
+              />
+            )}
+            {t.cvt && !isContinuousCvt(t) && (
               <>
                 <Spec label="CVT ratio span" value={`${t.cvt.ratioLow.toFixed(3)}–${t.cvt.ratioHigh.toFixed(3)} · up to ${t.cvt.ratioRatePerS} ratio/s · ${t.gearRatios.length} simulated steps for paddles and Step Shift`} />
                 <Spec label="Step Shift" value={`From ${Math.round(t.cvt.stepThrottle * 100)} % throttle: steps change at ${fmt(t.cvt.stepUpshiftRpm)} rpm (${t.cvt.stepRatePerS} ratio/s); ${fmt(t.cvt.holdRpm)} rpm held past the last step`} />
@@ -438,7 +445,10 @@ function SimSpecs({ entry }: { entry: CatalogEntry }) {
               value={[...new Set(t.finalDrive)].map((f) => f.toFixed(3)).join(' / ')}
             />
             {t.frontAxleRatio !== undefined && <Spec label="Front axle ratio" value={`${t.frontAxleRatio.toFixed(3)} (reference; fed through the front coupling)`} />}
-            {t.torqueConverter && (
+            {t.torqueConverter && isContinuousCvt(t) && (
+              <Spec label="Launch coupling" value={`Modelled as a soft coupling (stall ≈ ${fmt(t.torqueConverter.stallRpm)} rpm, ${t.torqueConverter.stallTorqueRatio}:1) standing in for the power-split launch; the car has no torque converter`} />
+            )}
+            {t.torqueConverter && !isContinuousCvt(t) && (
               <Spec label="Torque converter" value={`Stall ≈ ${fmt(t.torqueConverter.stallRpm)} rpm, ${t.torqueConverter.stallTorqueRatio}:1, lock-up from ${ordinalGear(t.torqueConverter.lockupMinGear)}`} />
             )}
             {t.launchClutch && (
@@ -465,7 +475,7 @@ function SimSpecs({ entry }: { entry: CatalogEntry }) {
             <table className="table table--numeric">
               <thead>
                 <tr>
-                  <th scope="col">{t.cvt ? 'Step' : 'Gear'}</th>
+                  <th scope="col">{t.cvt ? (isContinuousCvt(t) ? 'Reference ratio' : 'Step') : 'Gear'}</th>
                   <th scope="col">Ratio</th>
                   <th scope="col">Overall</th>
                   <th scope="col">km/h @ limiter</th>
@@ -473,7 +483,7 @@ function SimSpecs({ entry }: { entry: CatalogEntry }) {
                 </tr>
               </thead>
               <tbody>
-                {(t.cvt ? [...t.gearRatios, t.cvt.ratioHigh] : t.gearRatios).map((g, i) => {
+                {(t.cvt && !isContinuousCvt(t) ? [...t.gearRatios, t.cvt.ratioHigh] : t.gearRatios).map((g, i) => {
                   const overall = g * t.finalDrive[Math.min(i, t.finalDrive.length - 1)];
                   const vmax = ((e.revLimitRpm / overall) * 2 * Math.PI * radius * 3.6) / 60;
                   const rpm100 = radSToRpm((kmhToMs(100) / radius) * overall);

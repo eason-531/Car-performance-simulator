@@ -25,6 +25,8 @@ export interface DriveSnapshot {
   rpm: number;
   gear: number;
   gearCount: number;
+  /** CVT pulley ratio (before the final drive); 0 without a CVT. */
+  cvtRatio: number;
   shifting: boolean;
   /** The shift in progress (simulation seconds), or null. */
   shift: { from: number; to: number; elapsedS: number; durationS: number } | null;
@@ -85,6 +87,7 @@ function snapshotOf(loop: LiveDriveLoop): DriveSnapshot {
     rpm: s.engineRpm,
     gear: s.gear,
     gearCount: sim.gearCount,
+    cvtRatio: loop.vehicle.transmission.cvt ? s.cvtRatio : 0,
     shifting: s.shift !== null,
     shift: s.shift ? { from: s.shift.from, to: s.shift.to, elapsedS: s.shift.elapsed, durationS: s.shift.duration } : null,
     cvtStepping: s.cvtStepping,
