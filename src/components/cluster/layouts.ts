@@ -184,7 +184,7 @@ const central: LayoutGeo = {
   aux: dial(830, 196, 104, false),
   text: {
     speed: S(170, 222, 44),
-    unit: S(170, 246, 12),
+    unit: S(170, 248, 14),
     gear: S(500, 222, 100),
     mode: S(500, 132, 18),
     drive: S(500, 268, 18),

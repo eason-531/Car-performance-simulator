@@ -322,9 +322,12 @@ export function Cluster({
     changeRef.current = onLayoutChange;
   });
   const reported = useRef(layout);
+  // The layout the cluster is heading to (dots, saved choice); rendered from state, not only from the motion ref.
+  const [target, setTarget] = useState(layout);
 
   const report = useCallback((m: MotionState) => {
     const idx = mod(m.target, LAYOUT_COUNT);
+    setTarget(idx);
     if (idx !== reported.current) {
       reported.current = idx;
       changeRef.current(idx);
@@ -405,7 +408,9 @@ export function Cluster({
         g.dragging = true;
         suppressClick.current = true;
         stageRef.current?.setPointerCapture?.(e.pointerId);
-        const width = stageRef.current?.getBoundingClientRect().width ?? 800;
+        // (A stage not laid out yet reports no width: use a typical one rather than an infinite drag scale.)
+        const measured = stageRef.current?.getBoundingClientRect().width ?? 0;
+        const width = measured > 50 ? measured : 800;
         motion.current = beginDrag(motion.current, now, e.clientX, width);
         cancelAnimationFrame(raf.current);
         raf.current = 0;
@@ -443,7 +448,6 @@ export function Cluster({
 
   const g: LayoutGeo = useMemo(() => layoutAt(pos), [pos]);
   const showIndex = mod(Math.round(pos), LAYOUT_COUNT);
-  const target = mod(motion.current.target, LAYOUT_COUNT);
   const accShown = g.gapSel.opacity > 0.6;
   const d = data;
   const t = g.text;

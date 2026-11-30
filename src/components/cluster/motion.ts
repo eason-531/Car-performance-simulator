@@ -18,7 +18,7 @@
 export const SPRING_OMEGA = 16; // rad/s: settles in about 0.5 s
 /** Drag distance for one layout, as a fraction of the cluster's width. */
 export const DRAG_SPAN = 0.55;
-/** Released this far past the target in the drag's direction (layouts), or flicked this fast (layouts/s), it moves on. */
+/** Dragged this far from where the finger took hold (layouts), or flicked this fast (layouts/s), it moves on. */
 export const COMMIT_DISTANCE = 0.18;
 export const COMMIT_VELOCITY = 1.1;
 /** Velocity estimate window, ms. */
@@ -105,28 +105,31 @@ function velocityOf(m: MotionState): number {
   if (s.length < 2) return 0;
   const a = s[0];
   const b = s[s.length - 1];
-  const dt = (b.t - a.t) / 1000;
-  return dt > 0 ? (b.pos - a.pos) / dt : 0;
+  // At least 30 ms: pointer samples can arrive a millisecond apart, and a few pixels then are not a flick.
+  const dt = Math.max(0.03, (b.t - a.t) / 1000);
+  return (b.pos - a.pos) / dt;
 }
 
 /**
- * Released: one layout on in the drag's direction when it went far or fast
- * enough past where it was heading (`dragBase`), otherwise back to that
- * target. `cancelled` (lost pointer, focus loss) never commits a change.
+ * Released: one layout on (or back) from where the cluster was heading
+ * (`dragBase`) when the finger moved it far or fast enough in that direction;
+ * otherwise it carries on to that target. Distance is measured from where the
+ * finger took hold, so a short touch during a moving transition never adds a
+ * step, a second quick swipe adds one, and a drag back reverses. `cancelled`
+ * (lost pointer, focus loss) never commits a change.
  */
 export function release(m: MotionState, now: number, cancelled = false): MotionState {
   if (m.phase !== 'drag') return m;
   const recent = m.samples.filter((s) => now - s.t <= VELOCITY_WINDOW_MS);
   const vel = cancelled ? 0 : velocityOf({ ...m, samples: recent });
   const pos = m.dragPos;
-  const ahead = pos - m.dragBase;
+  const moved = pos - m.dragFrom;
   let target = m.dragBase;
   if (!cancelled) {
-    if (ahead > COMMIT_DISTANCE || vel > COMMIT_VELOCITY) target = m.dragBase + 1;
-    else if (ahead < -COMMIT_DISTANCE || vel < -COMMIT_VELOCITY) target = m.dragBase - 1;
-    // A flick against an earlier drag direction reverses rather than continuing.
-    if (vel > COMMIT_VELOCITY && ahead < -COMMIT_DISTANCE) target = m.dragBase;
-    if (vel < -COMMIT_VELOCITY && ahead > COMMIT_DISTANCE) target = m.dragBase;
+    if (moved > COMMIT_DISTANCE || vel > COMMIT_VELOCITY) target = m.dragBase + 1;
+    else if (moved < -COMMIT_DISTANCE || vel < -COMMIT_VELOCITY) target = m.dragBase - 1;
+    // A flick against the drag's own direction (a change of mind at the end) keeps the previous target.
+    if ((vel > COMMIT_VELOCITY && moved < -COMMIT_DISTANCE) || (vel < -COMMIT_VELOCITY && moved > COMMIT_DISTANCE)) target = m.dragBase;
   }
   return springFrom(m, now, pos, vel, target);
 }

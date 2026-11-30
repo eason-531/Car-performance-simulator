@@ -1,0 +1,88 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { App } from '../App';
+import { AppProvider } from '../state/AppState';
+import { createMemoryStore, type KeyValueStore } from '../storage/kv';
+import { SETTINGS_KEY } from '../storage/settings';
+
+const LEXUS = 'lexus-is200t-2016-tw';
+const SKODA = 'skoda-superb-combi-lk-280';
+
+function renderAt(hash: string, store: KeyValueStore) {
+  window.location.hash = hash;
+  return render(<AppProvider store={store}><App /></AppProvider>);
+}
+const saved = (store: KeyValueStore) => JSON.parse(store.get(SETTINGS_KEY)!);
+const choices = () => within(screen.getByRole('radiogroup', { name: 'Following gap choice' }));
+const input = () => screen.getByLabelText(/Custom (time gap in seconds|distance in metres)/) as HTMLInputElement;
+
+describe('ACC settings page (UI)', () => {
+  beforeEach(() => {
+    window.location.hash = '#/acc';
+  });
+  afterEach(cleanup);
+
+  it('an untouched save keeps Default selected and labels which default applies to the active car', () => {
+    // A save from before this setting existed: no accGap at all.
+    const store = createMemoryStore();
+    store.set(SETTINGS_KEY, JSON.stringify({ activeVehicleId: LEXUS, shiftMode: 'auto' }));
+    const view = renderAt('#/acc', store);
+    expect(screen.getByRole('heading', { level: 1, name: 'ACC settings' })).toBeTruthy();
+    expect(choices().getByRole('radio', { name: /^Default/ }).getAttribute('aria-checked')).toBe('true');
+    expect(screen.getByText(/Default for the Lexus IS200t:/).textContent).toMatch(/Simulator default.*could not be verified/);
+    expect(screen.getByRole('button', { name: 'Reset to Default' }).hasAttribute('disabled')).toBe(true);
+    view.unmount();
+    // The Superb has no factory ACC (owner equipment data).
+    store.set(SETTINGS_KEY, JSON.stringify({ activeVehicleId: SKODA }));
+    renderAt('#/acc', store);
+    expect(screen.getByText(/Default for the Škoda Superb 280:/).textContent).toMatch(/no factory adaptive cruise control/);
+  });
+
+  it('a custom time gap is entered, used, saved across a reload and offered in Live Drive', () => {
+    const store = createMemoryStore();
+    store.set(SETTINGS_KEY, JSON.stringify({ activeVehicleId: LEXUS }));
+    const view = renderAt('#/acc', store);
+    fireEvent.change(input(), { target: { value: '1.3' } });
+    // The custom preview shows the typed number at a few speeds before it is used: 5 m + 1.3 s × 100 km/h ≈ 41 m.
+    expect(screen.getAllByLabelText('Target distance by speed').at(-1)!.textContent).toContain('41 m');
+    fireEvent.click(screen.getByRole('button', { name: 'Use custom gap' }));
+    expect(saved(store).accGap).toEqual({ choice: 'custom', custom: { mode: 'time', timeS: 1.3, distanceM: 40 } });
+    expect(choices().getByRole('radio', { name: /^Custom/ }).getAttribute('aria-checked')).toBe('true');
+    view.unmount();
+    renderAt('#/drive', store);
+    const gap = within(document.querySelector('.drive__lower')!);
+    expect(gap.getByRole('button', { name: 'Following gap: custom, 1.3 s' }).getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('a fixed distance in metres; invalid and out-of-range input explain themselves', () => {
+    const store = createMemoryStore();
+    store.set(SETTINGS_KEY, JSON.stringify({ activeVehicleId: LEXUS }));
+    renderAt('#/acc', store);
+    fireEvent.click(screen.getByRole('radio', { name: 'Distance (m)' }));
+    fireEvent.change(input(), { target: { value: 'abc' } });
+    expect(screen.getByText(/Enter a number between 5 and 250 m/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Use custom gap' }).hasAttribute('disabled')).toBe(true);
+    fireEvent.change(input(), { target: { value: '400' } });
+    expect(screen.getByText(/Will be saved as 250 m/)).toBeTruthy();
+    fireEvent.change(input(), { target: { value: '45' } });
+    expect(screen.getByText('Held at every speed, including at a stop.')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Use custom gap' }));
+    expect(saved(store).accGap).toEqual({ choice: 'custom', custom: { mode: 'distance', timeS: 1.8, distanceM: 45 } });
+    // The step buttons change the saved custom gap in place.
+    fireEvent.click(screen.getByRole('button', { name: 'Increase by 1 m' }));
+    expect(saved(store).accGap.custom.distanceM).toBe(46);
+  });
+
+  it('presets and Reset: reset returns to Default and the saved custom gap stays available', () => {
+    const store = createMemoryStore();
+    store.set(SETTINGS_KEY, JSON.stringify({ activeVehicleId: LEXUS, accGap: { choice: 'custom', custom: { mode: 'time', timeS: 2.7, distanceM: 40 } } }));
+    renderAt('#/acc', store);
+    fireEvent.click(choices().getByRole('radio', { name: /3 bars/ }));
+    expect(saved(store).accGap.choice).toBe('preset-3');
+    fireEvent.click(screen.getByRole('button', { name: 'Reset to Default' }));
+    expect(saved(store).accGap).toEqual({ choice: 'default', custom: { mode: 'time', timeS: 2.7, distanceM: 40 } });
+    fireEvent.click(choices().getByRole('radio', { name: /^Custom/ }));
+    expect(saved(store).accGap.choice).toBe('custom');
+  });
+});
