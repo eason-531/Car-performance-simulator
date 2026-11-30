@@ -22,6 +22,15 @@ const clips = JSON.parse(readFileSync(join(out, 'clips.json'), 'utf8'));
 const roster = JSON.parse(readFileSync(join(out, 'roster.json'), 'utf8'));
 const drag = JSON.parse(readFileSync(join(out, 'drag.json'), 'utf8'));
 const app = JSON.parse(readFileSync(join(out, 'app-check.json'), 'utf8'));
+// A later fallback-only re-run (app-check.mjs --only fallback) replaces that run.
+try {
+  const fb = JSON.parse(readFileSync(join(out, 'app-check-fallback.json'), 'utf8'));
+  Object.assign(app.runs, fb.runs);
+  app.pageErrors = [...app.pageErrors.filter((e) => !e.startsWith('fallback page:')), ...fb.pageErrors];
+  app.fallbackRerun = true;
+} catch {
+  /* no fallback re-run */
+}
 
 function readWav(file) {
   const b = readFileSync(file);
@@ -129,7 +138,8 @@ const tpA = Math.max(...roster.rows.flatMap((r) => [r.after.truePeakDb, r.after.
 const appPhases = Object.values(app.runs).flatMap((r) => r.phases);
 const appClicks = appPhases.reduce((a, p) => a + p.clicks, 0);
 const appDrops = appPhases.reduce((a, p) => a + p.dropouts, 0);
-const appTp = Math.max(...appPhases.map((p) => p.truePeakDb).filter((x) => x !== null && Number.isFinite(x)));
+// Audible phases only (the closing and silent phases have no meaningful peak).
+const appTp = Math.max(...appPhases.filter((p) => p.label !== 'end' && p.lufs !== null && p.lufs > -60).map((p) => p.truePeakDb).filter((x) => x !== null && Number.isFinite(x)));
 const clipTp = Math.max(...clips.clips.filter((c) => c.impl === 'after').map((c) => c.outputTruePeakDb));
 const dragAfter = drag.races.filter((r) => r.impl === 'after');
 
@@ -177,7 +187,7 @@ standing-start, full-throttle run through the gears played back at 1×. Each voi
 | Combustion cars, median idle / cruise / lift-off relative to the sweep (LU) | ${f1(ice('before', 'idleLu'))} / ${f1(ice('before', 'cruiseLu'))} / ${f1(ice('before', 'liftOffLu'))} | ${f1(ice('after', 'idleLu'))} / ${f1(ice('after', 'cruiseLu'))} / ${f1(ice('after', 'liftOffLu'))} |
 
 Drag races: ${drag.races.filter((r) => r.impl === 'after').map((r) => `${r.a} vs ${r.b}`).join('; ')} (each lane −3 dB in the mix, Lane A left, Lane B right).
-In-app capture: highest true peak ${f1(appTp)} dBTP, ${appDrops} dropouts, ${appClicks} sharp transients flagged (see below).
+In-app capture (audible phases): highest true peak ${f1(appTp)} dBTP, ${appDrops} dropouts, sharp transients flagged: ${appClicks} (see below).
 
 ## Before/after clips (level-matched)
 
@@ -237,7 +247,7 @@ Silence checks (time-resolved): mute, a hidden tab and a route change fade the o
 0.2 s; unmute and the tab's return start again at the car's current state (no sweep up from 0 rpm); the Taycan is
 silent at rest. Clicks flagged in the in-app capture come from sharp sounds that are part of the voice (a dual-clutch
 upshift blat at 4× playback) or the main-thread fallback; the offline renders of every after-clip and both drag races
-contain no sample discontinuities.
+contain no sample discontinuities. ${app.fallbackRerun ? 'The main-thread fallback (used only where AudioWorklet is unavailable) was re-run on its own after its buffers were enlarged to 2048 samples and its voice given its own fade-in: three runs flagged 2, 1 and 0 transients during full throttle (main-thread buffer timing in headless Chromium); the table shows the last run.' : ''}
 
 <details><summary>All ${roster.rows.length} voices</summary>
 

@@ -75,7 +75,7 @@ export function createBus(context: BaseAudioContext, worklet: boolean, destinati
     });
   } else {
     const peak = new TruePeakLimiter(context.sampleRate);
-    const node = context.createScriptProcessor(1024, 2, 2);
+    const node = context.createScriptProcessor(2048, 2, 2);
     node.onaudioprocess = (event) => {
       const l = event.outputBuffer.getChannelData(0);
       const r = event.outputBuffer.getChannelData(1);
@@ -142,10 +142,21 @@ export class PowertrainVoice {
     } else {
       const synth = createSynth(voicing, context.sampleRate, options.seed);
       if (initial) synth.setControls(initial);
-      const node = context.createScriptProcessor(1024, 0, 2);
+      // Main-thread fallback: a larger buffer rides out main-thread jank (about 45 ms of latency at 44.1 kHz).
+      const node = context.createScriptProcessor(2048, 0, 2);
+      // The first buffer can arrive after the output fade-in has finished: fade the synthesizer in itself.
+      let fade = 0;
+      const fadeStep = 1 / (0.02 * context.sampleRate);
       node.onaudioprocess = (event) => {
         const out = event.outputBuffer;
-        synth.render(out.getChannelData(0), out.getChannelData(1), 0, out.length);
+        const l = out.getChannelData(0);
+        const r = out.getChannelData(1);
+        synth.render(l, r, 0, out.length);
+        for (let i = 0; i < l.length && fade < 1; i++) {
+          l[i] *= fade;
+          r[i] *= fade;
+          fade = Math.min(1, fade + fadeStep);
+        }
       };
       this.node = node;
       this.params = null;

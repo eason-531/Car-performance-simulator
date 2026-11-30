@@ -236,7 +236,10 @@ function helpers(page) {
 
 const report = { build: 'vite preview (production build)', chromium: browser.version(), listening: 'automated capture only (headless Chromium); no human listening in this run', runs: {} };
 const errorsAll = [];
+/** `--only fallback` re-runs just the AudioWorklet-failure check (written to app-check-fallback.json). */
+const onlyFallback = args.only === 'fallback';
 try {
+  if (!onlyFallback) {
   const { page, errors } = await openPage(false);
   const h = helpers(page);
 
@@ -410,6 +413,7 @@ try {
   await h.sleep(300);
   report.runs['drag-race'] = await h.stop('drag-race');
   errorsAll.push(...errors);
+  }
 
   // AudioWorklet unavailable: the main-thread fallback must still play.
   const fb = await openPage(true);
@@ -427,7 +431,7 @@ try {
   errorsAll.push(...fb.errors.map((e) => `fallback page: ${e}`));
 } finally {
   report.pageErrors = errorsAll;
-  writeFileSync(join(out, 'app-check.json'), JSON.stringify(report, null, 1));
+  writeFileSync(join(out, onlyFallback ? 'app-check-fallback.json' : 'app-check.json'), JSON.stringify(report, null, 1));
   for (const [name, run] of Object.entries(report.runs)) {
     console.log(`${name} (${run.seconds} s, worklet voices ${run.worklets}, main-thread nodes ${run.mainThreadNodes})`);
     for (const p of run.phases) console.log(`  ${p.label.padEnd(60)} ${String(p.lufs).padStart(6)} LUFS  TP ${String(p.truePeakDb).padStart(6)}  clicks ${p.clicks}  dropouts ${p.dropouts}  gear ${p.gearAtStart}`);
