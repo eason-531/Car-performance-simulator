@@ -49,7 +49,7 @@ describe('Live Drive layout (UI)', () => {
     expect(controls.contains(screen.getByRole('group', { name: 'Cruise control' }))).toBe(true);
   });
 
-  it('publishes the measured stack under the gauge so short screens shrink the gauges, not the paddles', () => {
+  it('publishes the measured stack under the cluster so short screens shrink the cluster, not the paddles', () => {
     let observed: (() => void) | null = null;
     vi.stubGlobal(
       'ResizeObserver',
@@ -61,14 +61,14 @@ describe('Live Drive layout (UI)', () => {
         disconnect() {}
       },
     );
-    // Layout stub: the view starts 20 px down, the controls end 640 px below it and the main gauge is 250 px tall.
+    // Layout stub: the view starts 20 px down, the controls end 640 px below it and the cluster's drawing is 250 px tall.
     const rect = (top: number, height: number) => ({ top, bottom: top + height, height, left: 0, right: 0, width: 0, x: 0, y: top, toJSON: () => ({}) }) as DOMRect;
     let gaugeH = 250;
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
       if (this.classList.contains('drive')) return rect(20, 900);
-      // Everything under the cluster moves with the gauge height.
+      // Everything under the cluster moves with its height.
       if (this.classList.contains('drive__controls')) return rect(500 - (250 - gaugeH), 160);
-      if (this.classList.contains('gauge') && this.closest('.drive__gauge--main')) return rect(100, gaugeH);
+      if (this.classList.contains('cluster__stage')) return rect(100, gaugeH);
       return rect(0, 0);
     });
     vi.spyOn(HTMLElement.prototype, 'offsetTop', 'get').mockImplementation(function (this: HTMLElement) {
@@ -76,9 +76,9 @@ describe('Live Drive layout (UI)', () => {
     });
     const { container } = renderApp();
     const view = container.querySelector<HTMLElement>('.view.drive')!;
-    // 12 (page offset) + (660 − 20) (controls bottom below the view top) − 250 (gauge) + 12 (margin) = 414 px.
+    // 12 (page offset) + (660 − 20) (controls bottom below the view top) − 250 (cluster) + 12 (margin) = 414 px.
     expect(view.style.getPropertyValue('--drive-stack')).toBe('414px');
-    // Once the stylesheet shrinks the gauge the controls move up with it and the stack stays put: the fit settles in one pass.
+    // Once the stylesheet shrinks the cluster the controls move up with it and the stack stays put: the fit settles in one pass.
     gaugeH = 200;
     observed!();
     expect(view.style.getPropertyValue('--drive-stack')).toBe('414px');

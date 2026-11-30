@@ -66,7 +66,6 @@ function drive(
   return out;
 }
 
-const at = (run: Sample[], t: number) => run.find((x) => x.t >= t)!;
 
 describe('ACC gap settings: saved data, presets and the per-car default', () => {
   it('an untouched or damaged save keeps Default; a custom choice without a saved custom gap falls back to Default', () => {

@@ -1,3 +1,4 @@
+import type { AccGapSettings } from '../assist/accGap';
 import { loadBindings, persistBindings, type ControlBindings } from '../input/bindings';
 import { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react';
 import { CATALOG, OWNER_IDS } from '../data/catalog';
@@ -75,6 +76,9 @@ export interface AppContextValue {
   setTimingBasis(basis: TimingBasis): void;
   setDragLane(index: 0 | 1, choice: CarChoice): void;
   setTestCompare(choice: CarChoice | null): void;
+  /** ACC following gap (global, saved). */
+  setAccGap(gap: AccGapSettings): void;
+  setClusterLayout(index: number): void;
   isFavorite(id: string): boolean;
   toggleFavorite(id: string): void;
   /** Simulation model for a vehicle with its current tune (or stock). Memoised. */
@@ -162,6 +166,8 @@ export function AppProvider({ children, store }: { children: ReactNode; store?: 
         patch({ dragLanes: lanes });
       },
       setTestCompare: (choice) => patch({ testCompare: choice }),
+      setAccGap: (accGap) => patch({ accGap }),
+      setClusterLayout: (clusterLayout) => patch({ clusterLayout }),
       isFavorite: (id) => state.settings.favorites.includes(id),
       toggleFavorite: (id) => dispatch({ type: 'toggleFavorite', id }),
       simVehicle,

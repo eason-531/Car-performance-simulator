@@ -2,6 +2,7 @@ import { useEffect, useState, type ComponentType } from 'react';
 import { PowertrainAudioProvider } from './audio/PowertrainAudio';
 import { Icon, type IconName } from './components/Icon';
 import { useApp } from './state/AppState';
+import { AccView } from './views/AccView';
 import { ControlsView } from './views/ControlsView';
 import { DragRaceView } from './views/DragRaceView';
 import { DriveView } from './views/DriveView';
@@ -11,7 +12,7 @@ import { ResultsView } from './views/ResultsView';
 import { TestsView } from './views/TestsView';
 import { TuningView } from './views/TuningView';
 
-export type ViewId = 'drive' | 'tests' | 'drag' | 'dyno' | 'tuning' | 'results' | 'controls' | 'garage';
+export type ViewId = 'drive' | 'tests' | 'drag' | 'dyno' | 'tuning' | 'results' | 'controls' | 'garage' | 'acc';
 
 interface ViewDef {
   id: ViewId;
@@ -31,6 +32,7 @@ export const VIEWS: readonly ViewDef[] = [
   { id: 'results', label: 'Results', title: 'Saved results', description: 'Stored on this device — compare runs side by side', icon: 'results', component: ResultsView },
   { id: 'controls', label: 'Controls', title: 'Controls', description: 'Keyboard, controller and wheel bindings for driving', icon: 'controls', component: ControlsView },
   { id: 'garage', label: 'Garage', title: 'Garage', description: 'My Garage, the full car catalog, specifications and sources', icon: 'garage', component: GarageView },
+  { id: 'acc', label: 'ACC', title: 'ACC settings', description: 'Following gap for Auto Drive on every car', icon: 'acc', component: AccView },
 ];
 
 function readHash(): ViewId {

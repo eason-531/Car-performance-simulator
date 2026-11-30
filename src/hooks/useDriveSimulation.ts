@@ -10,6 +10,7 @@ import {
   type PlayerLaneView,
   type TrafficView,
 } from '../assist/liveDrive';
+import { SIM_DEFAULT_POLICY, policyKey, type GapPolicy } from '../assist/accGap';
 import { defaultRoad, type RoadSettings, type TrafficMode } from '../assist/road';
 import { FIXED_DT } from '../physics/constants';
 import type { LiveTimerView } from '../physics/liveTimer';
@@ -141,7 +142,14 @@ function snapshotOf(loop: LiveDriveLoop): DriveSnapshot {
  * simulator, the live timer and traffic. Rendering reads the latest state on
  * each frame.
  */
-export function useDriveSimulation(vehicle: SimVehicle, shiftMode: ShiftMode, virtualShift = false, onLateRefusal?: (r: LateRefusal) => void) {
+export function useDriveSimulation(
+  vehicle: SimVehicle,
+  shiftMode: ShiftMode,
+  virtualShift = false,
+  onLateRefusal?: (r: LateRefusal) => void,
+  /** Following gap for Auto Drive (the global ACC setting resolved for this car). */
+  gap: GapPolicy = SIM_DEFAULT_POLICY,
+) {
   const loopRef = useRef<LiveDriveLoop | null>(null);
   const targets = useRef({ pointer: { throttle: 0, brake: 0 }, key: { throttle: 0, brake: 0 }, pad: { throttle: 0, brake: 0 } });
 
@@ -174,6 +182,8 @@ export function useDriveSimulation(vehicle: SimVehicle, shiftMode: ShiftMode, vi
       road: setting.road,
       disengaged: prev?.automated ? 'vehicle' : undefined,
       driver,
+      // The global gap setting carries over to the new car (resolved for it: its Default may differ).
+      gap,
     });
     if (prev) {
       // Keep what the driver's feet are doing, never automated requests.
@@ -370,6 +380,16 @@ export function useDriveSimulation(vehicle: SimVehicle, shiftMode: ShiftMode, vi
   );
 
   const runSamples = useCallback((): readonly TraceSample[] => loopRef.current!.timer.samples, []);
+
+  // A changed gap setting applies to the running session at its logical time (blending in while following).
+  const gapKey = policyKey(gap);
+  const gapRef = useRef(gap);
+  useEffect(() => {
+    gapRef.current = gap;
+  });
+  useEffect(() => {
+    command((l) => l.setGapPolicy(gapRef.current));
+  }, [gapKey, command]);
 
   return { snapshot, setPedal, releaseInputs, shift, boost, reset, runSamples, setAutoDrive, toggleAutoDrive, setTraffic, setSeed, setRoad, changeLane, cruise };
 }

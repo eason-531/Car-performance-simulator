@@ -1054,211 +1054,26 @@ small {
   color: var(--text-primary);
 }
 
-/* ---------- Gauges ---------- */
-
-.gauge {
-  position: relative;
-  width: 100%;
-  aspect-ratio: 1;
-}
-
-.gauge__svg {
-  display: block;
-  width: 100%;
-  height: 100%;
-  overflow: visible;
-}
-
-.gauge__track {
-  fill: none;
-  stroke: var(--surface-3);
-  stroke-width: 7;
-  stroke-linecap: round;
-}
-
-.gauge__zone {
-  fill: none;
-  stroke-width: 7;
-  opacity: 0.9;
-}
-
-.gauge__value {
-  fill: none;
-  stroke-width: 7;
-  stroke-linecap: round;
-  filter: drop-shadow(0 0 6px currentColor);
-}
-
-.gauge__tick {
-  stroke: var(--text-muted);
-  stroke-width: 1;
-}
-
-.gauge__tick--major {
-  stroke: var(--text-secondary);
-  stroke-width: 2;
-}
-
-.gauge__label {
-  fill: var(--text-secondary);
-  font-size: 12px;
-  font-weight: 600;
-}
-
-.gauge__needle {
-  stroke: var(--text-primary);
-  stroke-width: 3.5;
-  stroke-linecap: round;
-  filter: drop-shadow(0 0 4px rgba(255, 255, 255, 0.45));
-}
-
-.gauge__hub {
-  fill: var(--surface-3);
-  stroke: var(--text-primary);
-  stroke-width: 2;
-}
-
-.gauge__center {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding-top: 4%;
-  pointer-events: none;
-}
-
-.readout {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  line-height: 1;
-}
-
-.readout__big {
-  font-family: var(--font-display);
-  font-size: clamp(28px, 4.2vw, 48px);
-  font-weight: 700;
-  letter-spacing: -0.03em;
-}
-
-.readout__big--sm {
-  font-size: clamp(22px, 3vw, 34px);
-}
-
-.readout__unit {
-  margin-top: 4px;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--text-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-}
-
-.readout--gear {
-  gap: 2px;
-}
-
-.readout__mode {
-  font-size: 13px;
-  font-weight: 700;
-  color: var(--text-muted);
-  letter-spacing: 0.15em;
-}
-
-.readout__gear {
-  font-family: var(--font-display);
-  font-size: clamp(56px, 8vw, 96px);
-  font-weight: 800;
-  letter-spacing: -0.04em;
-  transition: transform 160ms var(--ease), opacity 160ms;
-}
-
-.readout__gear.is-shifting {
-  transform: scale(0.9);
-  opacity: 0.6;
-}
-
-.readout__rpm {
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--text-secondary);
-}
-
-.shift-lights {
-  display: flex;
-  justify-content: center;
-  gap: 6px;
-  margin-bottom: 4px;
-}
-
-.shift-lights__led {
-  width: 18px;
-  height: 8px;
-  border-radius: 4px;
-  background: var(--surface-3);
-  transition: background 60ms, box-shadow 60ms;
-}
-
-.shift-lights.is-flashing .shift-lights__led {
-  animation: led-flash 140ms steps(2) infinite;
-}
-
-@keyframes led-flash {
-  50% {
-    opacity: 0.25;
-  }
-}
-
-/* ---------- Drive ---------- */
-
-.drive__cluster {
-  display: grid;
-  grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.1fr) minmax(0, 0.85fr) minmax(168px, 0.72fr);
-  align-items: center;
-  gap: 14px;
-  padding: 14px 16px;
-}
-
-.drive__gauge {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  min-width: 0;
-}
+/* ---------- Instrument cluster (Live Drive) ---------- */
 
 /*
- * Gauge size: the column width, the pre-Auto Drive proportions (34 / 28 % of
- * the viewport height) and, on short landscape screens, the height left by
- * everything else stacked from the top of the page to the bottom of the
- * driving controls (--drive-stack: measured by useDriveFit, 480 px until then).
- * svh is the viewport with the browser toolbars shown (iPad Safari), so the
- * gauges, both paddles and the pedals share one screen whatever the toolbar
- * state; vh is the fallback.
+ * Cluster size: the full content width at a 1000 × 360 aspect, capped by
+ * --cluster-max. On short landscape screens the cap is the height left by
+ * everything stacked from the top of the page to the bottom of the driving
+ * controls (--drive-stack: measured by useDriveFit, 480 px until then), so the
+ * cluster, both paddles and the pedals share one screen whatever the toolbar
+ * state (svh: viewport with the browser toolbars shown; vh is the fallback).
  */
 .drive {
   --drive-stack: 480px;
-}
-
-.drive__gauge--main .gauge {
-  max-width: min(340px, 34vh);
-  max-width: min(340px, 34svh);
-}
-
-.drive__gauge--side .gauge {
-  max-width: min(240px, 28vh);
-  max-width: min(240px, 28svh);
+  --cluster-max: min(360px, 42vh);
+  --cluster-max: min(360px, 42svh);
 }
 
 @media (orientation: landscape) and (min-width: 900px) and (max-height: 900px) {
-  .drive__gauge--main .gauge {
-    max-width: max(190px, min(340px, 34vh, 100vh - var(--drive-stack) - env(safe-area-inset-bottom, 0px)));
-    max-width: max(190px, min(340px, 34svh, 100svh - var(--drive-stack) - env(safe-area-inset-bottom, 0px)));
-  }
-  .drive__gauge--side .gauge {
-    max-width: max(155px, min(240px, 28vh, 0.82 * (100vh - var(--drive-stack) - env(safe-area-inset-bottom, 0px))));
-    max-width: max(155px, min(240px, 28svh, 0.82 * (100svh - var(--drive-stack) - env(safe-area-inset-bottom, 0px))));
+  .drive {
+    --cluster-max: max(170px, min(360px, 100vh - var(--drive-stack) - env(safe-area-inset-bottom, 0px)));
+    --cluster-max: max(170px, min(360px, 100svh - var(--drive-stack) - env(safe-area-inset-bottom, 0px)));
   }
   .drive .pedal {
     min-height: clamp(150px, 22vh, 220px);
@@ -1277,13 +1092,325 @@ small {
   }
 }
 
-.drive__gauge-title {
-  margin-top: -14px;
-  font-size: 12px;
+.cluster {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 8px 10px 2px;
+  container-type: inline-size;
+}
+
+.cluster__stage {
+  --cluster-h: min(var(--cluster-max), 36cqw);
+  position: relative;
+  height: var(--cluster-h);
+  width: calc(var(--cluster-h) * 1000 / 360);
+  max-width: 100%;
+  container-type: inline-size;
+  /* Sideways drags switch layouts; vertical drags still scroll the page. */
+  touch-action: pan-y;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  cursor: grab;
+}
+
+.cluster__stage:active {
+  cursor: grabbing;
+}
+
+.cluster__svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.cluster__screen {
+  fill: var(--bg);
+  stroke: var(--border-strong);
+  stroke-width: 1.5;
+}
+
+.cluster__track {
+  fill: none;
+  stroke: var(--surface-3);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.cluster__zone {
+  fill: none;
+  stroke-linejoin: round;
+  opacity: 0.9;
+}
+
+.cluster__value {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.cluster__tick {
+  stroke: var(--text-muted);
+  stroke-width: 1;
+}
+
+.cluster__tick--major {
+  stroke: var(--text-secondary);
+  stroke-width: 2;
+}
+
+.cluster__ticklabel {
+  fill: var(--text-secondary);
+  font-weight: 600;
+}
+
+.cluster__needle {
+  stroke: var(--text-primary);
+  stroke-linecap: round;
+}
+
+.cluster__hub {
+  fill: var(--surface-3);
+  stroke: var(--text-primary);
+  stroke-width: 2;
+}
+
+.cluster__text {
+  fill: var(--text-primary);
+  font-family: var(--font-display);
+  font-variant-numeric: tabular-nums;
+}
+
+.cluster__speed {
+  font-weight: 750;
+  letter-spacing: -0.03em;
+}
+
+.cluster__unit,
+.cluster__set-label {
+  fill: var(--text-muted);
   font-weight: 700;
+  letter-spacing: 0.08em;
+}
+
+.cluster__gear {
+  font-weight: 800;
+  letter-spacing: -0.04em;
+  transition: opacity 160ms;
+}
+
+.cluster__gear.is-shifting {
+  opacity: 0.55;
+}
+
+.cluster__mode {
+  fill: var(--text-muted);
+  font-weight: 700;
+  letter-spacing: 0.15em;
+}
+
+.cluster__sub {
+  fill: var(--text-secondary);
+  font-weight: 600;
+}
+
+.cluster__assist {
+  font-weight: 800;
+  letter-spacing: 0.05em;
+}
+
+.cluster__set {
+  fill: var(--text-secondary);
+  font-weight: 800;
+}
+
+.cluster__set.is-active {
+  fill: var(--good-text);
+}
+
+.cluster__lead {
+  font-weight: 750;
+}
+
+.cluster__target-text {
+  fill: var(--text-secondary);
+  font-weight: 650;
+}
+
+.cluster__telemetry-label {
+  fill: var(--text-muted);
+  font-weight: 650;
+}
+
+.cluster__telemetry-value {
+  fill: var(--text-primary);
+  font-weight: 750;
+}
+
+.cluster__light rect {
+  fill: var(--surface-2);
+  stroke: var(--border-strong);
+}
+
+.cluster__light text {
+  fill: #5a606a;
+  font-size: 14px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+}
+
+.cluster__light.is-on.cluster__light--warning rect {
+  fill: rgba(250, 178, 25, 0.2);
+  stroke: var(--warning);
+}
+
+.cluster__light.is-on.cluster__light--warning text {
+  fill: var(--warning);
+}
+
+.cluster__light.is-on.cluster__light--critical rect {
+  fill: rgba(208, 59, 59, 0.24);
+  stroke: var(--critical);
+}
+
+.cluster__light.is-on.cluster__light--critical text {
+  fill: var(--critical-text);
+}
+
+.cluster__light.is-on.cluster__light--good rect {
+  fill: rgba(12, 163, 12, 0.16);
+  stroke: rgba(12, 163, 12, 0.7);
+}
+
+.cluster__light.is-on.cluster__light--good text {
+  fill: var(--good-text);
+}
+
+.cluster__led {
+  fill: var(--surface-3);
+}
+
+.cluster__shift.is-flashing {
+  animation: led-flash 140ms steps(2) infinite;
+}
+
+@keyframes led-flash {
+  50% {
+    opacity: 0.25;
+  }
+}
+
+.cluster__lane-own {
+  fill: rgba(57, 135, 229, 0.1);
+}
+
+.cluster__lane-line {
+  stroke: var(--text-muted);
+  stroke-width: 2;
+  stroke-dasharray: 7 9;
+}
+
+.cluster__lane-edge {
+  stroke: var(--text-secondary);
+  stroke-width: 2.5;
+}
+
+.cluster__car {
+  stroke: rgba(0, 0, 0, 0.45);
+  stroke-width: 1;
+}
+
+.cluster__car--other {
+  fill: #3a3f46;
+}
+
+.cluster__car--lead {
+  fill: var(--text-primary);
+}
+
+.cluster__car--lead.is-cutin {
+  fill: var(--warning);
+}
+
+.cluster__gap-band {
+  fill: rgba(12, 163, 12, 0.16);
+}
+
+.cluster__gap-band.is-short {
+  fill: rgba(250, 178, 25, 0.22);
+}
+
+.cluster__target line {
+  stroke: var(--text-secondary);
+  stroke-width: 3;
+  stroke-linecap: round;
+}
+
+.cluster__target.is-active line {
+  stroke: var(--good-text);
+}
+
+.cluster__lane-note {
+  fill: var(--text-muted);
+  font-weight: 650;
+}
+
+.cluster__gapsel {
+  position: absolute;
+  font-size: 1.85cqw;
+}
+
+.cluster__nav {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 26px;
+}
+
+.cluster__nav-btn {
+  width: 34px;
+  height: 26px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
   color: var(--text-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.12em;
+  font-size: 22px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.cluster__dot {
+  position: relative;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.cluster__dot::after {
+  content: '';
+  position: absolute;
+  inset: 7px;
+  border-radius: 50%;
+  background: var(--surface-3);
+  transition: background 160ms;
+}
+
+.cluster__dot.is-active::after {
+  background: var(--text-secondary);
+}
+
+/* Narrow clusters: tick labels would be too small to read; the digits and needles carry the values. */
+@container (max-width: 520px) {
+  .cluster__ticklabel {
+    display: none;
+  }
 }
 
 .drive__flash {
@@ -1310,104 +1437,326 @@ small {
   }
 }
 
-.drive__telemetry {
+/* ---------- Following gap choice ---------- */
+
+.gap-sel {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.gap-sel__title {
+  margin-right: 2px;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.gap-sel__chip {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-width: 52px;
+  min-height: 44px;
+  padding: 2px 8px;
+  border-radius: 10px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface-2);
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: 750;
+  line-height: 1.1;
+  text-decoration: none;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.gap-sel__chip.is-active {
+  border-color: var(--good);
+  background: rgba(12, 163, 12, 0.14);
+  color: var(--text-primary);
+}
+
+.gap-sel__value {
+  font-size: 0.85em;
+  font-weight: 650;
+  color: var(--text-muted);
+}
+
+.gap-sel__chip.is-active .gap-sel__value {
+  color: var(--good-text);
+}
+
+.gap-sel--cluster {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+  gap: 0.45em;
+  width: 100%;
+  height: 100%;
+}
+
+.gap-sel--cluster .gap-sel__chip {
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  border-radius: 0.6em;
+  font-size: 1em;
+}
+
+.gap-sel--cluster .gap-sel__chip:first-child {
+  grid-row: 2;
+  grid-column: 1 / 3;
+}
+
+.gap-sel--cluster .gap-sel__chip:last-child {
+  grid-row: 2;
+  grid-column: 3 / 5;
+}
+
+.gap-bars {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 0.14em;
+  height: 1.05em;
+  vertical-align: -0.1em;
+}
+
+.gap-bars__bar {
+  width: 0.26em;
+  border-radius: 1px;
+  background: var(--surface-3);
+}
+
+.gap-bars__bar:nth-child(1) {
+  height: 35%;
+}
+
+.gap-bars__bar:nth-child(2) {
+  height: 55%;
+}
+
+.gap-bars__bar:nth-child(3) {
+  height: 78%;
+}
+
+.gap-bars__bar:nth-child(4) {
+  height: 100%;
+}
+
+.gap-bars__bar.is-lit {
+  background: currentColor;
+}
+
+/* ---------- ACC settings ---------- */
+
+.acc__current {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 14px 22px;
+  align-items: center;
+}
+
+.acc__current-main {
   display: flex;
   flex-direction: column;
+}
+
+.acc__current-value {
+  font-family: var(--font-display);
+  font-size: 44px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1;
+}
+
+.acc__current-kind {
+  color: var(--text-muted);
+  font-weight: 650;
+}
+
+.acc__current-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  color: var(--text-secondary);
+}
+
+.acc__current .acc__preview {
+  grid-column: 1 / -1;
+}
+
+.acc__preview {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.acc__preview-cell {
+  display: flex;
+  flex-direction: column;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+}
+
+.acc__preview-speed {
+  font-size: 12px;
+  color: var(--text-muted);
+  font-weight: 650;
+}
+
+.acc__preview-value {
+  font-size: 20px;
+  font-weight: 750;
+}
+
+.acc__choices {
+  display: grid;
   gap: 8px;
 }
 
-.telemetry-row {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  gap: 4px 8px;
-  padding-bottom: 8px;
-  border-bottom: 1px solid var(--grid);
+.acc__choice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 52px;
+  padding: 8px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface-2);
+  text-align: left;
+  cursor: pointer;
 }
 
-.telemetry-row__label {
-  font-size: 12px;
+.acc__choice.is-active {
+  border-color: var(--good);
+  background: rgba(12, 163, 12, 0.12);
+}
+
+.acc__choice:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.acc__choice-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 750;
+}
+
+.acc__choice-detail {
   color: var(--text-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
+  font-size: 13px;
   font-weight: 600;
 }
 
-.telemetry-row__value {
-  /* Fixed width: a changing reading never re-wraps its label (which would move everything below the cluster). */
-  min-width: 5.2em;
-  font-variant-numeric: tabular-nums;
-  font-weight: 700;
-  font-size: 17px;
-  text-align: right;
-  white-space: nowrap;
-}
-
-.gbar {
-  grid-column: 1 / -1;
-  position: relative;
-  height: 6px;
-  border-radius: 3px;
-  background: var(--surface-3);
-  overflow: hidden;
-}
-
-.gbar::after {
-  content: '';
-  position: absolute;
-  left: 50%;
-  top: 0;
-  bottom: 0;
-  width: 1px;
-  background: var(--text-muted);
-}
-
-.gbar__fill {
-  position: absolute;
-  left: 50%;
-  width: 50%;
-  height: 100%;
-  transform-origin: left center;
-}
-
-.lights {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(28px, 1fr));
-  gap: 5px;
-}
-
-.light {
+.acc__input-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  justify-content: center;
-  height: 30px;
-  border-radius: 8px;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.acc__step {
+  display: inline-grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 12px;
+  border: 1px solid var(--border-strong);
   background: var(--surface-2);
-  border: 1px solid var(--border);
-  color: #4a4f57;
-  font-size: 10px;
-  font-weight: 800;
-  letter-spacing: 0.03em;
-  transition: all 80ms;
+  cursor: pointer;
 }
 
-.light.is-on.light--warning {
-  background: rgba(250, 178, 25, 0.18);
-  border-color: var(--warning);
-  color: var(--warning);
-  box-shadow: 0 0 10px rgba(250, 178, 25, 0.3);
+.acc__step:disabled {
+  opacity: 0.4;
+  cursor: default;
 }
 
-.light.is-on.light--critical {
-  background: rgba(208, 59, 59, 0.2);
-  border-color: var(--critical);
+.acc__field {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 48px;
+  padding: 0 12px;
+  border-radius: 12px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg);
+}
+
+.acc__input {
+  width: 5.5ch;
+  border: 0;
+  background: transparent;
+  font-size: 22px;
+  font-weight: 750;
+  text-align: right;
+  outline: none;
+}
+
+.acc__input[aria-invalid='true'] {
   color: var(--critical-text);
-  box-shadow: 0 0 10px rgba(208, 59, 59, 0.35);
 }
 
-.light.is-on.light--good {
-  background: rgba(12, 163, 12, 0.15);
-  border-color: rgba(12, 163, 12, 0.6);
-  color: var(--good-text);
+.acc__unit {
+  color: var(--text-muted);
+  font-weight: 700;
+}
+
+.acc__hint {
+  min-height: 20px;
+  margin: 10px 0 0;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.acc__hint.is-warning {
+  color: var(--warning);
+}
+
+.acc__hint.is-error {
+  color: var(--critical-text);
+}
+
+.acc__note {
+  margin: 12px 0 0;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.acc__counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+  color: var(--text-secondary);
+}
+
+.acc__counts strong {
+  color: var(--text-primary);
+}
+
+@media (max-width: 860px) {
+  .acc__current {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .acc__preview {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 .assist-bar {
@@ -2877,29 +3226,6 @@ small {
   }
 }
 
-@media (max-width: 999px) {
-  .drive__cluster {
-    grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.2fr) minmax(0, 0.85fr);
-  }
-  .drive__telemetry {
-    grid-column: 1 / -1;
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(260px, 1.3fr);
-    align-items: stretch;
-  }
-  .telemetry-row {
-    border-bottom: 0;
-    padding: 10px 12px;
-    border-radius: 10px;
-    background: var(--bg);
-    border: 1px solid var(--border);
-    align-content: center;
-  }
-  .lights {
-    align-content: center;
-  }
-}
-
 @media (max-width: 1023px) {
   .app {
     grid-template-columns: minmax(0, 1fr);
@@ -2977,30 +3303,6 @@ small {
 }
 
 @media (max-width: 860px) {
-  .drive__cluster {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    padding: 14px;
-    gap: 10px 14px;
-  }
-  .drive__gauge--main {
-    grid-column: 1 / -1;
-    order: -1;
-  }
-  .drive__gauge--main .gauge {
-    max-width: min(240px, 19vh);
-  }
-  .drive__gauge--side .gauge {
-    max-width: min(180px, 15vh);
-  }
-  .drive__telemetry {
-    grid-column: auto;
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-  }
-  .telemetry-row {
-    padding: 8px 10px;
-  }
   .pedal {
     min-height: 210px;
   }
@@ -3042,12 +3344,6 @@ small {
     grid-template-areas:
       'lane-l auto lane-r'
       'note note odo';
-  }
-  .drive__cluster {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .drive__telemetry {
-    grid-column: 1 / -1;
   }
   .timer__grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
