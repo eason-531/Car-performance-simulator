@@ -6,72 +6,58 @@
 
 ```yaml
 schema: claude-change-log/v1
-branch: claude/catalog-hybrid-benchmarks (created at origin/main d3bd674; log cleared per Rule 3)
-scope: incomplete_work carried from Codex 564bba8:Codex.md and 1fac741:Codex.md -- hybrid_axle_traction (per-axle grip for through-the-road hybrids), prius_stock_ecvt_uses_fictitious_shift_controls (P2), e63_exact_wagon_benchmark_reachable (P3); preserve 83 pinned stock configs; regenerate catalog outputs
-not_in_scope_here: powertrain audio -> claude/nice-keller-1fcnrn (PR #15); Live Drive clock/input/controls findings -> claude/live-drive-input-fixes (PR #16)
+branch: claude/live-drive-input-fixes (created at origin/main d3bd674; log cleared per Rule 3)
+scope: Codex follow-up review of PR #13 at 1fac741:Codex.md (reviewed_head 1c6f3e0) — P2 new_pedal_input_replayed_into_background_backlog, P2 held_pedals_reactivate_without_a_fresh_press, P2 unmapped_wheel_inherits_standard_gamepad_defaults, P2 per_action_default_saves_a_duplicate_binding, P3 whitespace_in_integrated_diff
+not_in_scope_here: incomplete_work (hybrid axle traction, Prius e-CVT controls + AWD benchmark, E 63 S Wagon benchmark) -> separate catalog branch; powertrain audio -> claude/nice-keller-1fcnrn (PR #15)
 inputs:
-  owner_brief_2026-11-30: carry forward axle-specific hybrid traction, continuous stock Prius e-CVT controls + exact AWD benchmark, exact E 63 S Wagon benchmark; preserve all 83 pinned stock configurations in the normal picker; regenerate catalog outputs if affected
+  owner_brief_2026-11-30: fix Live Drive clock and input regressions first (logical-time input after resume with multi-chunk backlog incl. cruise/Auto Drive vs neutral reference, elapsed time once; fresh press after blur, hide/show, reconnect for keyboard, controller, wheel incl. repeated keydown, partial axes, disconnect, brake cancellation after re-arming; standard defaults only on standard devices, mapped wheels with or without a standard controller; per-action Default through the conflict dialog: Shift Up -> W -> Replace -> Throttle Default, reload, W only its action; EOF whitespace)
 commits:
-  - c7a47f9: implementation + tests + regenerated outputs
+  - 98443b4: implementation + tests
   - (this commit): Claude.md
 
 changes:
-  hybrid_axle_traction:
-    data: HybridSpec.engineFrontShare?: [min,max] front share of the engine driveline (engine + input motor); default = drivetrain front-share range
-    sim_vehicle: SimHybrid.engineFrontShare = axleMotors.length>0 ? (engineFrontShare ?? frontShareRange(spec)) : null
-    forces.ts: axleTractionForce(engine, front, rear, frontMax, rearMax, range) = max over s in range of min(e*s+front, frontMax) + min(e*(1-s)+rear, rearMax); piecewise linear -> evaluated at range bounds + breakpoints (frontMax-front)/e, 1-(rearMax-rear)/e (clamped); negative engine (torque cut drag) carried the same way
-    simulator.ts: frontMotorForce tracked (scaled with battery/system k like axleMotorForce); if hy.engineFrontShare && engineForce>0: driveForce = axleTractionForce(engineOnlyForce, frontMotorForce, axleMotorForce-frontMotorForce, mu*TCE*loads.front, mu*TCE*loads.rear, share); overGrip = driveForce < engineForce; else unchanged pooled clamp; accel/tractionLimited use overGrip/underGrip (same expressions as before for the pooled path)
-    per_car: NSX engineFrontShare [0,0] (engine+direct-drive motor rear, TMU front); SF90 [0,0]; V60 T8 [1,1] (engine front, ERAD rear); Prius [1,1] (engine+MG2 path front, E-Four rear)
-    refits (rollout basis, generator computeStockStats):
-      NSX: GRIP 0.85->0.95, EFF 0.81->0.80; sim 3.09 s, 11.19 s @ 125.9 mph vs C/D 3.1, 11.2 @ 126 (basis unconfirmed); score 79.0->78.5 S+
-      V60: GRIP 0.9->1.15 (catalog cap; exact needs 1.22), EFF 0.82->0.84; sim 4.47 s (+0.07), 12.93 s @ 107.4 mph vs 4.4, 12.9 @ 107; score 47.2 A (unchanged)
-      SF90: GRIP 1.15 (cap) / EFF 0.78 unchanged; sim 2.15 s (+0.05; was 2.10 pooled), 9.54 s @ 146.2 mph vs MT 2.1, 9.6 @ 145.2; score 110.6->110.1 S+
-  prius_continuous_ecvt:
-    data: CvtSpec.simulatedSteps?: boolean (false = continuous e-CVT); Prius cvt.simulatedSteps=false (stepThrottle kept 1.5: ignored on the continuous path; keeps PR #15 audio profile cvtSteps=false, which tests stepThrottle<=1)
-    helper: physics/gearbox.ts isContinuousCvt(t) (catalog or sim transmission)
-    simulator: requestShift -> {ok:false, reason:'Continuous e-CVT: no gears to select'}; stepCvtRatio: manual = shiftMode==='manual' && simulatedSteps!==false (Manual runs the automatic ratio control); no Step Shift; part-throttle map spans throttle/1 (was throttle/stepThrottle -> WOT target 3,758 rpm; now 5,900 rpm = partThrottleRpm[1])
-    DriveView: continuous -> mode forced 'auto' (saved setting untouched); Auto/Manual Segmented, ShiftLights, paddles hidden (noSteps = singleSpeed || continuous); shift/mode actions (keys, pads) -> flash 'Continuous e-CVT: no gears to select'; gear readout -> 'Continuous e-CVT' + CVT ratio (snapshot.cvtRatio) + 'Power split ≈ CVT model' (title = power-split assumption); tach centre 'e-CVT' / 'D' instead of a step number
-    GarageView: continuous -> CVT ratio span row 'continuous (no stepped program, Manual mode or paddles); full throttle holds ≈ 5,900 rpm. Power split approximated by the CVT model'; no Step Shift row; torque converter row -> 'Launch coupling' (soft coupling standing in for the power-split launch; no converter); gearing column 'Reference ratio', no duplicate Top row
-    TestsView: live meta 'e-CVT' instead of 'Gear n'; rpm panel subtitle 'Continuous e-CVT (no shifts)'; DragRaceView lane HUD same
-  prius_exact_awd_benchmark:
-    source_added: toyota = 2023 Prius eBrochure PDF (toyota.com, fetched 2026-11-30, read with pdftotext)
-    verified_from_brochure: 150 hp @ 6000; 139 lb-ft @ 4400-5200; hybrid system net power 196 hp AWD (194 FWD); ECVT; MG2 83 kW (111 hp) PM AC synchronous; rear 30 kW (40 hp) IPM; 222 V Li-ion; Limited 195/50R19; Cd 0.27; Limited AWD curb 3,340 lb; 181.1 x 70.2 x 56.3 in, WB 108.3 in; Toyota 0-60 claim 7.0 s AWD (7.2 FWD)
-    benchmark mt-awd: MotorTrend first test, exact, rollout-1ft, 7.1 s 0-60, 15.4 s @ 92.1 mph, test mass 3,346 lb 58/42; verification = as read by Codex inspection 564bba8 (motortrend.com refuses this environment's fetch tool); 'cd' and 'mt' FWD rows kept as equivalent
-    model_changes: frontWeightFraction 0.60->0.58 (test); aero Cd 0.27 (Toyota; was 0.30 body default); provenance rows re-statused (verified with url) / estimated (motor torque, reductions, battery 45 kW, power split, ratio span); notes added (continuous e-CVT, power-split approximation); dataGaps -> power-split gearing, motor torque/reductions/battery limit, frontal area; factory power/torque/curb from Toyota
-    refit: GRIP 1->0.84 (also stands in for power-split launch limits), EFF 0.86->0.80; sim (rollout) 7.07 s, 15.43 s @ 92.3 mph vs 7.1, 15.4 @ 92.1 (-0.03 s, +0.03 s, +0.2 mph); previous -3.7 mph trap residual was the 3,758 rpm WOT hold; score 7.2->8.8 D
-  e63_exact_benchmark:
-    benchmark cd: Car and Driver 2018, exact, timing 'unconfirmed' (pre-late-2019 convention; both bases shown; calibration on rollout), 3.0 s 0-60, 11.2 s @ 126 mph, topSpeedMph 180 + topSpeedNote (governed, manufacturer claim for test car; not compared; model keeps 250 km/h), conditions testMass 4,697 lb, launch 'Brake-held launch near 3,500 rpm' (= modelled launchClutch 3,500 rpm); verification = as read by Codex inspection 564bba8 (caranddriver.com refuses fetch)
-    comparability: listing curb 4,669 lb vs C/D 4,697 lb (+0.6 %) -> listing kept; launch rpm matches model
-    refit: GRIP 1->0.97, EFF default 0.85 -> 0.90 (converter-less bound, held; trap fit asks more); sim rollout 3.00 s, 11.16 s @ 124.7 mph (-0.04 s, -1.3 mph trap residual visible); brake-release 3.25 s, 11.41 s; score 75.1 S -> 78.3 S+ (>= 0.5 from 77)
-    text: notes/dataGaps/provenance updated (MCT launch rpm matched; shift timing estimated; speed limiter row separates test-car 180 mph from stock assumption)
-  generated: stockStats.generated.ts (changed ids: Prius, E 63, V60, NSX, SF90 only; other 80 identical), docs/DATA_GAPS.md
+  new_pedal_input_replayed_into_background_backlog:
+    cause: useDriveSimulation work() read live driver targets for every owed step; after a resume the first wake drained one bounded chunk and the continuation replayed the remaining backlog with input pressed after the resume
+    fix: src/hooks/driveScheduler.ts (new) DriveScheduler(clock, step, stepS, setDriver, immediateSteps 250)
+      inputs: timeline of pedal changes stamped with performance.now(); each fixed step reads the input in effect at its own wall time (events applied at the step whose interval contains them); a brake tap shorter than one step is kept (peak brake per step and per coalesced instant)
+      commands: shift, boost, Auto Drive on/off/toggle, cruise SET/+/-/CANCEL/RESUME, lane change, traffic/seed/road: with <= 250 owed steps the backlog runs first and the command runs at once (result returned as before); otherwise queued and run when the drain reaches its issue time; queued result provisional ({ok:true} / 'queued'); a refusal when it runs is reported via onLateRefusal -> DriveView flash (same messages)
+      before each command: loop.setDriverInput(input in effect at the command time) (interlocks such as "release the brake" read it)
+      reset / car change: scheduler.restart(): owed time discarded (SimClock.discardedS), queue dropped, inputs carry on from now; no old wall time replayed into a new session
+      instant brake cancel in setPedal only without a backlog; with one, the step at the press's logical time cancels
+    simClock.ts: cursorMs, discard(), drain(step(wallMs), budgetMs, now, maxSteps)
+  held_pedals_reactivate_without_a_fresh_press:
+    keyboard: InputRouter.keyDown(key, repeat): auto-repeat of a key not known to be down (held across release()) returns [] and is not added -> pedal stays 0 until a real keydown
+    controller/wheel: per-binding edges keyed to the device they read (`${index}|${id}`); a different device (connect, reconnect, another standard pad) disarms that binding only; pedals (throttle/brake from buttons, triggers, calibrated axes) armed like digital actions: 0 until the control is seen at rest (<= 0.05) after connect/release, then live value
+    removed the global "any device change disarms everything" (other devices keep driving across a disconnect)
+    DriveView: blur and every visibilitychange (hide and show) -> router.release() + releaseInputs(); last pad pedal cache reset
+  unmapped_wheel_inherits_standard_gamepad_defaults:
+    padFor(): no-deviceId bindings (defaults, standard-pad captures) read only mapping === 'standard' devices (was: else pads[0]); device-bound captures unchanged (ControlsView already stores deviceId for the wheel slot and nonstandard pads)
+  per_action_default_saves_a_duplicate_binding:
+    ControlsView Default -> commit(slot, action, default) (same conflict dialog as a capture: Replace / Swap / Cancel); no default -> clear
+    loadBindings -> withoutDuplicates(): saved data sharing one input keeps the first action in ACTIONS order (key before key2) and clears later uses
+  whitespace: src/assist/__tests__/heavyFlow.test.ts trailing blank line removed
 
 tests (new/changed):
-  src/physics/__tests__/hybrid.test.ts (+5): axleTractionForce cases (fixed front share saturating front + rear motor; variable split; [0.5,1] breakpoint; both saturated; motors only; negative engine); V60 with ERAD moved to the front axle -> 60 ft +0.05 s and 0-100 +0.1 s slower than rear (front already saturated), traction-limited launch with drive force > front grip; NSX at grip x0.6 -> drive force > 1.05 x rear grip (TMU on the front); battery/system limits for Prius and SF90; M5 (input motor only) engineFrontShare null. Existing: NSX front motors cut above ~245 km/h, limits for M5/NSX/V60
-  src/physics/__tests__/cvt.test.ts (+3): isContinuousCvt (Prius true, Civic false); Prius requestShift refused, Manual == Auto bit-identical over 12 s WOT, never stepping; WOT reaches >= 5,750 rpm, ratio monotonic, > 130 km/h at 15 s
-  src/__tests__/ContinuousCvt.ui.test.tsx (new, 2): Prius with Manual saved: no 'Gear-shift mode' radiogroup, no Shift up/down, 'Continuous e-CVT', note title, CVT ratio label, tach 'D'/'e-CVT', key E -> flash, saved mode still 'manual'; Civic keeps radiogroup + paddles
-  catalog tests unchanged and passing: 83 pinned configs playable (incl. 9 formerly catalog-only); class boundary >= 0.5
+  src/hooks/__tests__/driveScheduler.test.ts (new, 6): 120 s hidden backlog (120,000 steps, chunks of 5,000) with cruise and with Auto Drive (Heavy, seed 42): throttle pressed 10 ms after resume vs neutral reference (same events, no backlog): loop time, distance, speed, cruise/Auto Drive state equal (1e-6 m, 1e-9 s and m/s); accruedS = end; loop.time + owedS = accruedS; owed < 1 step; dropped + discarded 0; brake 10 ms after resume: cruise kept through the owed 120 s, cancelled at its logical time, distance = reference (> 3 km first); paddle shift during catch-up queued (returns false, result null) then runs at its time = reference gear/distance; sub-step brake tap cancels cruise; restart discards owed time
+  src/input/__tests__/router.test.ts (+4): keyboard repeat after release neutral, real press drives (throttle, brake); RT 100 % + LT 50 % held at connect -> 0; rest arms; 25/50/100 %; RT 60 % across release -> 0 until rest; wheel pedal axis half pressed at connect -> 0; Xbox disconnect while wheel pedal at 50 % -> wheel keeps 0.5; Xbox returns with RT + RB held -> no throttle, no shift until released and pressed; wheel paddle still fires; unmapped wheel (mapping '') buttons 4/5/6/7 -> nothing; standard pad alone -> defaults; both, wheel brake axis mapped to itself + Xbox RT 25 % -> brake 1 from wheel, throttle 0.25 from Xbox, wheel button 7 ignored
+  src/__tests__/Controls.ui.test.tsx: Xbox connecting with RT 50 % held -> Throttle 0, then rest, then 50 % (replaces the old expectation of immediate 50 %); conflict test: Default for Change lane right whose X belongs to Shift up -> dialog (Cancel) instead of a silent duplicate; new: Shift up -> W -> Replace -> Throttle Default -> dialog -> Replace -> reload -> Throttle W, Shift up Not set -> Live Drive Manual W -> throttle 100, gear 1; new: saved duplicate bindings load as one action per key; new: LT held across a blur does not cancel Auto Drive, released + pressed again cancels it
+  src/__tests__/AutoDrive.ui.test.tsx: unchanged, passes (command interlocks via setDriver at command time)
 
 verification:
-  tested_sha: c7a47f9 (implementation; this commit adds Claude.md only)
-  npm_ci: done in worktree (0 vulnerabilities)
-  npm_run_check@c7a47f9: PASS 42 files / 1,442 tests (main d3bd674: 41 / 1,432), typecheck, lint, vite build (pre-existing chunk-size warning)
-  git_diff_check: clean
-  generators: npm run generate:stats + generate:gaps re-run after the last data edit (no further diff)
-  browser (vite preview production build, Chromium headless 1180x820):
-    Live Drive Prius with Manual saved: Gear-shift mode 0, paddles 0, shift lights 0, 'Continuous e-CVT' 1, power-split title present, W held 6 s -> ratio 2.60:1 at ~5,600 rpm (~84 km/h), E -> flash 'Continuous e-CVT: no gears to select', saved shiftMode still 'manual', tach 'D'
-    Live Drive Civic: Gear-shift mode 1, paddles 2
-    Garage Prius: continuous ratio row, no Step Shift, 'Launch coupling' (no 'Torque converter'), exact MotorTrend row 7.10/15.40/92.1 vs sim 7.07/15.43/92.3, Toyota-verified provenance rows; Garage E 63: exact C/D row both bases (BR 3.25/11.41/124.7, 1-ft 3.00/11.16/124.7), 180 mph note, test mass + launch conditions
-    normal picker (Tests -> All cars): 85 of 85 listed, 85 runnable, 0 disabled; each chosen by its picker button -> Run test -> Skip: 85 finite 1/4-mile results, range 8.47-16.05 s, page errors 0 (83 pinned + 2 owner cars)
-  not_run: native iPad Safari; real controllers (no input changes here)
-
-merge_notes:
-  - PR #15 (audio) profile.ts: cvtSteps = type==='cvt' && stepThrottle<=1 -> Prius stays false (stepThrottle 1.5). If the Prius stepThrottle is ever lowered, also test cvt.simulatedSteps!==false there
-  - PR #15 DriveView frame cvtStep uses `mode === 'manual'`; here `mode` is already forced 'auto' for a continuous e-CVT
-  - PR #16 (Live Drive) also edits DriveView (blur/visibility, onLateRefusal) and useDriveSimulation (scheduler); expected textual conflicts only in DriveView perform/doShift hunks and the snapshot interface (add cvtRatio)
+  tested_sha: 98443b4 (implementation); this commit adds Claude.md only
+  npm_ci: done in worktree
+  npm_run_check@98443b4: PASS 42 files / 1,445 tests (main d3bd674: 41 / 1,432), typecheck, lint, vite build (pre-existing chunk-size warning)
+  git_diff_check: clean (working tree and vs 564bba8)
+  browser (vite preview production build, Chromium 158.0.8127.36 headless, 1180x820; performance.now skew to emulate a 120 s frozen page; Page Visibility emulated):
+    A backlog: Lexus, W 6 s, release, SET at 87 km/h, hidden -> +120 s -> visible, W held 2 s at once: branch 87 -> 100 km/h, cruise active; neutral (no W) 87 -> 88; main d3bd674 same script: 88 -> 228 km/h (backlog replayed at full throttle) -> reproduced on main, fixed here
+    B Controls: Shift up E -> W -> Replace -> Restore default Throttle -> dialog shown -> Replace -> reload: Throttle W, Shift up Not set; Live Drive Manual, W held 1.5 s: throttle 100 %, gear 1 (no shift); main: no dialog (script times out waiting for Replace) -> reproduced on main, fixed here
+    C fresh press: W held -> 100 %; window blur; 5 auto-repeat keydowns -> 0 %; keyup + keydown -> 100 %
+    page errors: 0
+  not_run: real desktop Chrome OS window/tab switching and platform freeze (emulation only here); real Xbox controller and browser-exposed wheel (Gamepad API fixtures only); native iPad Safari
 
 remaining:
-  - motor torque (206/84 Nm), reductions (10/10.5) and the 45 kW battery limit stay estimates (not published by Toyota)
-  - power-split kinematics, MG1 and charge state not modelled (labelled in Live Drive, Garage and provenance)
-  - E 63 trap residual -1.3 mph at the 90 % bound (M177 widely reported above its rating); gearbox shift timing estimated
-  - MotorTrend / Car and Driver figures transcribed from the Codex inspection (pages refuse this environment's fetch tool); owner may spot-check the two pages
+  - real hardware: Xbox controller model + wheel model on desktop Chrome: fresh press after reconnect and focus, trigger/axis rest values (PEDAL_REST 0.05 may need a per-device check for pedals that never rest at exactly 0), nonstandard wheel ignored until mapped
+  - real desktop Chrome tab/window switch and page freeze with cruise/Auto Drive and a held pedal (record lifecycle events and the coast comparison)
+  - queued commands during a long catch-up report refusals late (flash when the command runs); no "catching up" state in the UI
+  - catalog incomplete_work from 564bba8 (hybrid axle traction, Prius e-CVT + exact AWD benchmark, E 63 S Wagon exact benchmark): separate branch
+```

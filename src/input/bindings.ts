@@ -213,7 +213,27 @@ export function loadBindings(kv: KeyValueStore): ControlBindings {
   } catch {
     /* corrupt storage: defaults */
   }
-  return out;
+  return withoutDuplicates(out);
+}
+
+/**
+ * One input, one action: saved data from before conflicts were checked everywhere (a per-action Default
+ * could duplicate a binding) keeps the input on its first action in list order and clears the later uses.
+ */
+export function withoutDuplicates(b: ControlBindings): ControlBindings {
+  let next = b;
+  for (const slot of SLOTS) {
+    for (const a of ACTIONS) {
+      const mine = bindingOf(next, slot, a.id);
+      if (!mine) continue;
+      const other = findConflict(next, slot, a.id, mine);
+      if (!other) continue;
+      // Clear whichever of the two comes later in the action list (key before key2 for the same action).
+      const order = (sl: Slot, id: ActionId) => ACTIONS.findIndex((x) => x.id === id) * 4 + SLOTS.indexOf(sl);
+      next = order(other.slot, other.action) > order(slot, a.id) ? withBinding(next, other.slot, other.action, null) : withBinding(next, slot, a.id, null);
+    }
+  }
+  return next;
 }
 
 export function persistBindings(kv: KeyValueStore, b: ControlBindings): boolean {
