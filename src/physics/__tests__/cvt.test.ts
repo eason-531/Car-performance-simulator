@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { VEHICLES, sim } from '../../test-helpers';
+import { isContinuousCvt } from '../gearbox';
 import { runAccelerationRun } from '../runners';
 import { VehicleSimulator } from '../simulator';
 import { kmhToMs, msToKmh } from '../units';
@@ -183,5 +184,49 @@ describe('belt CVT with torque converter and Step Shift (Honda LL-CVT)', () => {
     expect(a.metrics.zeroTo100KmhS).toBe(b.metrics.zeroTo100KmhS);
     expect(a.metrics.zeroTo100KmhS).toBeGreaterThan(7);
     expect(a.metrics.zeroTo100KmhS).toBeLessThan(9);
+  });
+});
+
+describe('continuous power-split e-CVT (stock Prius)', () => {
+  const prius = VEHICLES.find((v) => v.id === '2023-toyota-prius-limited-awd-us-liftback-awd-ecvt')!;
+
+  it('is flagged continuous; the stepped Civic is not', () => {
+    expect(isContinuousCvt(sim(prius).transmission)).toBe(true);
+    expect(isContinuousCvt(prius.transmission)).toBe(true);
+    expect(isContinuousCvt(sim(civic).transmission)).toBe(false);
+  });
+
+  it('refuses paddle requests and runs Manual as the automatic ratio control', () => {
+    const v = sim(prius);
+    const manual = new VehicleSimulator(v, 'manual');
+    const auto = new VehicleSimulator(v, 'auto');
+    expect(manual.requestShift(1)).toEqual({ ok: false, reason: 'Continuous e-CVT: no gears to select' });
+    for (let i = 0; i < 12000; i++) {
+      if (i === 3000) expect(manual.requestShift(-1).ok).toBe(false);
+      manual.step(0.001, FULL);
+      auto.step(0.001, FULL);
+    }
+    expect(manual.state.speed).toBe(auto.state.speed);
+    expect(manual.state.cvtRatio).toBe(auto.state.cvtRatio);
+    expect(manual.state.cvtStepping).toBe(false);
+  });
+
+  it('holds the engine near its power peak at full throttle with no steps, the ratio moving one way', () => {
+    const v = sim(prius);
+    const c = v.transmission.cvt!;
+    const s = new VehicleSimulator(v, 'auto');
+    let prevRatio = s.state.cvtRatio;
+    let maxRpm = 0;
+    for (let i = 0; i < 15000; i++) {
+      s.step(0.001, FULL);
+      expect(s.state.cvtStepping).toBe(false);
+      if (s.state.speed > 1) expect(s.state.cvtRatio).toBeLessThanOrEqual(prevRatio + 1e-9);
+      prevRatio = s.state.cvtRatio;
+      maxRpm = Math.max(maxRpm, s.state.engineRpm);
+    }
+    // Full throttle reaches the top of the engine-speed map (≈ 5,900 rpm), not a compressed part-throttle target.
+    expect(maxRpm).toBeGreaterThan(c.partThrottleRpm[1] - 150);
+    expect(s.state.engineRpm).toBeGreaterThan(c.partThrottleRpm[1] - 150);
+    expect(msToKmh(s.state.speed)).toBeGreaterThan(130);
   });
 });
