@@ -8,14 +8,17 @@ import { voicingFor, voicingKey } from './voicing';
 /**
  * Loudness matching.
  *
- * Every voice is trimmed so that the *reference load* — a 3 s full-throttle
- * sweep from 40 % to 92 % of the red line at full boost (electric: full power
- * from 25 % to 85 % of the top motor speed) — measures TARGET_LUFS (ITU-R
- * BS.1770 integrated loudness). Idle, part load and lift-off are left where
- * each car's model puts them relative to that, so the dynamics survive.
+ * Every voice is trimmed so that its *active-driving reference* measures
+ * TARGET_LUFS (ITU-R BS.1770 integrated loudness of the voice before the
+ * master limiter). The reference is the mean of a 3 s full-throttle sweep from
+ * 40 % to 92 % of the red line at full boost (electric: full power from 25 %
+ * to 85 % of the top motor speed) and a 7 s standing-start, full-throttle run
+ * through the gears (calibrationRuns.ts). Idle, part load and lift-off are
+ * left where each car's model puts them relative to that, so the dynamics
+ * survive.
  *
  * Trims are pre-computed (calibration.generated.ts, `npm run generate:audio`);
- * a car missing from the table is measured on first use.
+ * a car missing from the table is measured on first use (sweep only).
  */
 
 /** Active-driving reference loudness of every voice, LUFS (the mix before the master limiter: −20 ±2 LU). */
