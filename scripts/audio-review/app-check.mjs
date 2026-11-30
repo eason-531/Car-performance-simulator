@@ -366,6 +366,8 @@ try {
   await h.sleep(1500);
   await h.mark('N e-Shift on, full throttle');
   await eshift.check();
+  // Driving keys are ignored while a form control has focus (Live Drive's typing guard): move focus off the switch.
+  await page.evaluate(() => document.activeElement?.blur());
   await page.keyboard.down('w');
   await h.sleep(3500);
   await h.mark('N Grin Boost (suspends e-Shift)');
@@ -376,6 +378,7 @@ try {
   await h.sleep(1500);
   await h.mark('N e-Shift off');
   await eshift.uncheck();
+  await page.evaluate(() => document.activeElement?.blur());
   await h.sleep(1500);
   await h.mark('end');
   report.runs['drive-ioniq-5-n'] = await h.stop('drive-ioniq-5-n');
