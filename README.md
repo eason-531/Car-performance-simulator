@@ -16,29 +16,41 @@ APIs) and is designed for iPad Safari.
 
 ## Features
 
-- **Live drive.** A real-time cockpit with tachometer, speedometer, boost gauge,
-  gear indicator, shift lights and warning lights (traction control, speed
-  limiter, rev limiter, Auto Hold, lock-up/clutch). Electric cars show motor
-  speed and a motor-power gauge with a boost light, and hide shift controls on a
-  single-speed drive; the Hyundai Ioniq 5 N offers N e-Shift (a simulated
-  8-speed with a hard limiter and a shift jolt) as an explicit switch, off by
-  default and never used by the tests.
+- **Live drive.** A real-time cockpit with five instrument-cluster layouts:
+  two large round dials with a compact centre display; a wide angular layout
+  with mirrored scales and a central digital speed; one large central rpm dial
+  (motor power on an electric car) with compact supporting dials; a digital
+  layout with oversized speed, a horizontal rpm or power bar and compact
+  telemetry; and an adaptive-cruise layout with the lead car and lanes, the
+  set speed, the gap choice and the lead and target distances. Every layout
+  keeps the speed, rpm or power, the gear or drive state (gear and D/M, EV and
+  D on a single-speed drive, e-CVT and D on the Prius), the warning lights
+  (traction control, speed limiter, rev limiter, Auto Hold, lock-up/clutch,
+  boost and launch control) and the assist status in view. Swipe the cluster
+  sideways to switch (or use the small ‹ · · · · › buttons under it, also with
+  the keyboard); the cluster transforms from one layout into the next while
+  the readings stay live, and the choice is remembered. The Hyundai Ioniq 5 N
+  offers N e-Shift (a simulated 8-speed with a hard limiter and a shift jolt)
+  as an explicit switch, off by default and never used by the tests.
   - Touch pedals: press higher for more pedal, and both pedals can be used at
     once for left-foot braking. Shift paddles sit between them, with cruise
     control under the paddles.
   - Layout on a landscape iPad (and any landscape screen up to 900 px tall):
-    the gauges, both shift paddles and the pedals fit on one screen with the
-    browser toolbars shown. The gauges take what height is left (from the full
-    pre–Auto Drive size down to 190 px across), the lane buttons and the Auto
-    Drive switch share one row under the road, and the traffic / road settings
-    and the performance timer sit below the driving controls.
+    the cluster, both shift paddles and the pedals fit on one screen with the
+    browser toolbars shown. The cluster takes what height is left (up to
+    360 px, down to 170 px), the lane buttons and the Auto Drive switch share
+    one row under the road, and the traffic / road settings, the following-gap
+    choice and the performance timer sit below the driving controls.
   - Automatic or manual shifting.
   - A GPS-style performance timer records 0–100, 0–200 and ¼ mile while you drive.
   - **Auto Drive** (off by default): a simulator aid that works the accelerator
     and brake for you in any playable car. It holds 100 % throttle while the
     lane is clear (or the cruise set speed, if you set one as a cap), lifts and
-    brakes for slower traffic, follows at a 2-second gap and eases back when
-    the lane clears.
+    brakes for slower traffic, follows at the chosen gap (by default a
+    2-second gap) and eases back when the lane clears.
+  - **ACC settings** (ACC page): the following gap for Auto Drive on every
+    car: Default, four quick presets, or your own time gap in seconds or
+    distance in metres. See [Following gap](#following-gap-acc-settings).
   - **Cruise control**: SET, +, −, CANCEL and RESUME hold a speed with the
     accelerator only; you brake for traffic.
   - **Traffic and lanes**: a three-lane road across the full width, with seeded
@@ -283,17 +295,20 @@ leaves it unspecified), and one set of defaults is shared by every car.
 - **Lane clear:** 100 % requested throttle, or the cruise set speed when it is
   active as a cap.
 - **Closing on a slower car:** full throttle until the constant deceleration
-  needed to arrive at the 2-second gap (at the lead's speed) reaches 1.5 m/s²,
-  then that plan: lift first (slower on very powerful cars so the lift stays
-  smooth), brake only if lifting is not enough. If arriving exactly at 2 s
-  would need more than 2.5 m/s², it settles for 2.5 m/s² as long as at least a
-  1-second gap remains.
-- **Following:** a constant-time-gap law,
+  needed to arrive at the target gap (at the lead's speed; by default the
+  2-second gap) reaches 1.5 m/s², then that plan: lift first (slower on very
+  powerful cars so the lift stays smooth), brake only if lifting is not
+  enough. If arriving exactly at the target would need more than 2.5 m/s², it
+  settles for 2.5 m/s² as long as at least half the target gap (1 s by
+  default) remains.
+- **Following:** by default a constant-time-gap law,
   a = 0.06·(gap − 5 m − 2 s·v) + 0.4·(v_lead − v), with the gap term floored at
   −1.2 m/s² so a cut-in opens the gap gently, and at most −3 m/s² unless a
   collision has to be avoided. Standstill gap 5 m; at walking pace it brakes
   against idle creep, holds a stopped lead on the brake, and pulls away again
-  when the queue moves.
+  when the queue moves. The target term is the selected following gap (below);
+  collision avoidance (never planning inside the 5 m standstill gap) is the
+  same for every choice.
 - **Pedals.** A feedforward throttle from a rough estimate of the car's
   throttle authority (peak power ÷ mass ÷ speed, capped by grip) plus an
   integral trim; a brake request from the car's brake capacity plus a trim.
@@ -305,6 +320,38 @@ leaves it unspecified), and one set of defaults is shared by every car.
   is within 0.6 lanes of your own lateral position and stops counting beyond
   0.75 lanes. The same boundary applies to cut-ins, cut-outs and your own lane
   changes (mid-change, cars in both lanes count).
+
+### Following gap (ACC settings)
+
+Auto Drive's lead following is the simulator's adaptive cruise control, and
+its following gap is one global choice, saved on the device and applied to
+every playable car, also when you switch cars mid-drive:
+
+- **Default** (until you choose something else): the exact car's documented
+  factory ACC default when the manufacturer's documentation for that
+  configuration could be verified, otherwise the simulator's own default, a
+  2.0 s time gap with 5 m at a stop (the behaviour before this setting
+  existed, kept bit for bit). The ACC page and the gap buttons say which
+  default is active and why (*not verified*, or *no factory ACC* as on the
+  Škoda, whose owner data says it has none). No playable car has a verified
+  factory default yet (see `src/assist/factoryAcc.ts`), so Default is the
+  simulator's on every car for now. Factory ACC data never gates Auto Drive.
+- **Four quick presets**: 1 bar 1.0 s, 2 bars 1.5 s, 3 bars 2.0 s, 4 bars
+  2.5 s (time gaps: 5 m at a stop plus that many seconds of travel).
+- **Custom** (ACC page): your own time gap, 0.6–5.0 s in 0.1 s steps (grows
+  with speed, 5 m minimum at a stop), or a fixed distance, 5–250 m in 1 m
+  steps, held at every speed including at a stop. A fixed distance also plans
+  slow closings (a queue braking to a stop), since its target does not shrink
+  as the car slows.
+- **Where:** the ACC page (with *Reset to Default*), the *Gap* row under Live
+  Drive and the buttons on the adaptive-cruise cluster, which shows the
+  selected target separately from the measured distance to the lead.
+- **Changing it mid-follow** blends the old gap law into the new one over 4–25 s
+  (smootherstep weights, about 2 m/s on average), continuous at every speed,
+  so the change alone never makes a step in the requested acceleration;
+  brake cancellation, cut-ins and conventional cruise (which does not follow
+  traffic) are unaffected. Reproducible runs for every setting are in
+  [docs/cluster-review/acc-gap-runs.md](docs/cluster-review/acc-gap-runs.md).
 
 ### Cruise control and the Auto Drive speed cap
 
@@ -429,8 +476,9 @@ leaves it unspecified), and one set of defaults is shared by every car.
 src/
   physics/        Pure simulation: engine, torque converter, gearbox, forces,
                   simulator, metrics, test runners, dyno, live timer (+ tests)
-  assist/         Auto Drive and cruise controller, road presets, seeded
-                  traffic and the Live Drive session loop (+ tests)
+  assist/         Auto Drive and cruise controller, following-gap settings
+                  and factory ACC defaults, road presets, seeded traffic and
+                  the Live Drive session loop (+ tests)
   data/           Owner-car specs, tire compounds (+ tests)
   data/catalog/   Catalog types, spec builder, classes, generated stock stats,
                   filters/sorting, gaps report, and cars/ (one file per row)
@@ -440,8 +488,10 @@ src/
   audio/          Powertrain sound: synthesizers (dsp/), per-car voicings,
                   AudioWorklet, loudness meter and calibration (+ tests)
   hooks/          Fixed-step real-time loop, playback, element size
-  components/     Gauges, charts, pedals, shift lights, UI primitives
-  views/          Drive, Tests, Drag Race, Dyno, Tuning, Results, Garage
+  components/     Instrument cluster (cluster/: layouts, geometry, motion),
+                  charts, pedals, gap choice, UI primitives
+  views/          Drive, Tests, Drag Race, Dyno, Tuning, Results, Controls,
+                  Garage, ACC
   __tests__/      UI smoke tests (jsdom)
 ```
 
@@ -513,7 +563,7 @@ No environment variables or secrets are needed.
 ## Controls
 
 Every driving action can be remapped on the **Controls** page (between
-Results and Garage), separately for the keyboard (a key and an alternate
+Results and Garage; the **ACC** page with the following gap is last), separately for the keyboard (a key and an alternate
 key), a controller and a wheel. Click a binding and press the new key or
 button or move the axis (Esc cancels); a binding already in use asks whether
 to replace or swap it. The page lists connected controllers and wheels with
@@ -544,6 +594,8 @@ The defaults:
 | Road preset and traffic limit | Road menu; − / +, quick limits, Default | — |
 | Boost button (Ioniq 5 N N Grin Boost) | N Grin Boost button | `N` |
 | Reset | Reset button | `R` |
+| Instrument cluster layout | Swipe the cluster sideways; ‹ / › and the dots under it | `Tab` to ‹ / › or a dot, then `Enter` / `Space` |
+| Following gap | Gap row under Live Drive, gap buttons on the adaptive-cruise cluster, ACC page | `Tab` to a gap button, then `Enter` / `Space` |
 
 Auto Hold keeps the car still at rest until you press the throttle, so every
 live run is a true standing start. Hold the brake and the throttle together,
@@ -568,6 +620,10 @@ Control with the boost link, MEDIUM or HIGH grip; at most one linked launch per 
 | `npm run generate:stats` | Regenerate the stock benchmark and class table |
 | `npm run generate:gaps` | Regenerate `docs/DATA_GAPS.md` |
 | `npm run generate:audio` | Regenerate the per-car sound loudness trims |
+| `npm run generate:acc-report` | Regenerate `docs/cluster-review/acc-gap-runs.md` (ACC gap runs) |
+| `node scripts/cluster-review/motion-check.mjs` | Cluster transitions at simulated 60/120/144 Hz, jitter, dropped frames, reduced motion (after `npm run build`) |
+| `node scripts/cluster-review/viewport-check.mjs` | Cluster, paddles and touch at iPad, portrait and desktop sizes (after `npm run build`) |
+| `node scripts/cluster-review/capture.mjs` | Record the cluster and ACC captures in `docs/cluster-review/` (after `npm run build`) |
 
 ## Assumptions and limitations
 

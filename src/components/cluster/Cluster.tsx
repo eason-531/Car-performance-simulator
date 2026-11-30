@@ -157,7 +157,7 @@ function T({ s, className = '', children, fill }: { s: Spot; className?: string;
 
 function Lights({ s, lights }: { s: Spot; lights: readonly ClusterLight[] }) {
   if (s.opacity < 0.01 || lights.length === 0) return null;
-  const w = 58;
+  const w = 62;
   const gap = 6;
   const total = lights.length * w + (lights.length - 1) * gap;
   return (
@@ -248,12 +248,12 @@ function LaneView({ b, acc, color }: { b: Box; acc: ClusterData['acc']; color: s
         {car(acc.lat, -3, 'cluster__car cluster__car--own', 'own', color)}
       </g>
       {!lead && (
-        <text x={f1(b.x)} y={f1(top - 12)} textAnchor="middle" className="cluster__lane-note" fontSize={14}>
+        <text x={f1(b.x)} y={f1(top - 12)} textAnchor="middle" className="cluster__lane-note" fontSize={15}>
           {acc.trafficOn ? 'Lane clear' : 'Traffic off'}
         </text>
       )}
       {lead && lead.gapM >= DMAX && (
-        <text x={f1(b.x)} y={f1(top - 12)} textAnchor="middle" className="cluster__lane-note" fontSize={13}>
+        <text x={f1(b.x)} y={f1(top - 12)} textAnchor="middle" className="cluster__lane-note" fontSize={15}>
           Lead {Math.round(lead.gapM)} m ahead
         </text>
       )}
@@ -462,7 +462,11 @@ export function Cluster({
         onPointerMove={onPointerMove}
         onPointerUp={(e) => end(e, false)}
         onPointerCancel={(e) => end(e, true)}
-        onLostPointerCapture={(e) => end(e, true)}
+        // Only the stage's own capture: taking capture from a touched child (touch pointers start captured to
+        // their target) makes that child report a loss that bubbles here, and it is not a cancel.
+        onLostPointerCapture={(e) => {
+          if (e.target === e.currentTarget) end(e, true);
+        }}
         onClickCapture={onClickCapture}
         style={fade < 1 ? { opacity: fade } : undefined}
       >

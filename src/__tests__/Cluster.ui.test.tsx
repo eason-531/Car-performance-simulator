@@ -78,6 +78,24 @@ describe('Live Drive instrument clusters (UI)', () => {
     // (touch-action: pan-y, which leaves vertical scrolling to the browser, is checked in the browser runs.)
   });
 
+  it('a touch swipe survives the capture hand-over from the touched child (iPad Safari / Chrome touch)', () => {
+    renderWith();
+    // Touch pointers start captured to the element touched (here the drawing); when the cluster takes the
+    // capture, that child reports lostpointercapture, which bubbles to the cluster: it must not cancel the swipe.
+    const child = stage().querySelector('svg')!;
+    fireEvent.pointerDown(child, { pointerId: 7, clientX: 500, clientY: 100, pointerType: 'touch', button: 0 });
+    fireEvent.pointerMove(child, { pointerId: 7, clientX: 460, clientY: 100, pointerType: 'touch' });
+    fireEvent.lostPointerCapture(child, { pointerId: 7, pointerType: 'touch' });
+    for (let x = 440; x >= 200; x -= 40) fireEvent.pointerMove(stage(), { pointerId: 7, clientX: x, clientY: 100, pointerType: 'touch' });
+    fireEvent.pointerUp(stage(), { pointerId: 7, clientX: 200, clientY: 100, pointerType: 'touch' });
+    expect(cluster().dataset.target).toBe('1');
+    // The cluster's own capture lost (e.g. the system took the touch) cancels: back to where it was heading.
+    fireEvent.pointerDown(stage(), { pointerId: 8, clientX: 500, clientY: 100, pointerType: 'touch', button: 0 });
+    for (let x = 460; x >= 200; x -= 40) fireEvent.pointerMove(stage(), { pointerId: 8, clientX: x, clientY: 100, pointerType: 'touch' });
+    fireEvent.lostPointerCapture(stage(), { pointerId: 8, pointerType: 'touch' });
+    expect(cluster().dataset.target).toBe('1');
+  });
+
   it('switching layouts keeps the car, the run and Auto Drive, cruise and gap state', async () => {
     renderWith(createMemoryStore(), { activeVehicleId: LEXUS, accGap: { choice: 'preset-2', custom: null } });
     fireEvent.click(screen.getByRole('button', { name: /Auto Drive/ }));
