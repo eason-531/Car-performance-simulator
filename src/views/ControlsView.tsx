@@ -295,7 +295,8 @@ export function ControlsView() {
                         </Button>
                         <Button
                           variant="ghost"
-                          onClick={() => app.setControls(withBinding(bindings, slot, a.id, def))}
+                          // A default another action now uses goes through the same conflict choice as a capture.
+                          onClick={() => (def ? commit(slot, a.id, def) : app.setControls(withBinding(bindings, slot, a.id, null)))}
                           disabled={JSON.stringify(b) === JSON.stringify(def)}
                           ariaLabel={`Restore default binding for ${name}`}
                         >

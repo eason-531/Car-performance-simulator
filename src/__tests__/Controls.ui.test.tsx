@@ -92,8 +92,11 @@ describe('Controls page (UI)', () => {
     // Clear and default.
     fireEvent.click(screen.getByRole('button', { name: 'Clear binding for Shift up (alternate key)' }));
     expect(change(/^Change binding for Shift up \(alternate key\): Not set$/)).toBeTruthy();
+    // Its default (X) now belongs to Shift up: the conflict choice comes first (Cancel keeps one use per key).
     fireEvent.click(screen.getByRole('button', { name: 'Restore default binding for Change lane right (key)' }));
-    expect(change(/^Change binding for Change lane right \(key\): X$/)).toBeTruthy();
+    expect(screen.getByText(/is already used for/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(change(/^Change binding for Change lane right \(key\): Not set$/)).toBeTruthy();
     // Saved on its own key, alongside (not inside) the existing settings; reload keeps it.
     expect(JSON.parse(store.get(SETTINGS_KEY)!).activeVehicleId).toBe('lexus-is200t-2016-tw');
     expect(store.get(CONTROLS_KEY)).toContain('"shiftUp":{"type":"key","key":"x"}');
@@ -156,7 +159,7 @@ describe('Controls page (UI)', () => {
     expect(store.get(CONTROLS_KEY)).toContain('"wheel"');
   });
 
-  it('drives Live Drive with the remapped controls: one shift per press, partial trigger and wheel pedal values', async () => {
+  it('drives Live Drive with the remapped controls: one shift per press, partial trigger and wheel pedal values', { timeout: 20_000 }, async () => {
     const store = createMemoryStore();
     store.set(
       CONTROLS_KEY,
@@ -191,6 +194,12 @@ describe('Controls page (UI)', () => {
     fireEvent.keyDown(window, { key: 'e' });
     await frames(600);
     expect(gear()).toMatch(/^2\//);
+    // An Xbox that connects with RT already held drives nothing until RT has been released (fresh press).
+    setPads([xbox({ 7: 0.5 }), wheel()]);
+    await frames(300);
+    expect(throttle()).toBe(0);
+    setPads([xbox(), wheel()]);
+    await frames(100);
     // Xbox RT at 50 %: the throttle pedal follows the analog value.
     setPads([xbox({ 7: 0.5 }), wheel()]);
     await frames(400);
@@ -224,5 +233,65 @@ describe('Controls page (UI)', () => {
     expect(throttle()).toBe(0);
     // Touch pedals still drive alongside.
     expect(screen.getByRole('slider', { name: 'Brake' })).toBeTruthy();
+  });
+
+  it('a controller brake held across a focus change does not cancel Auto Drive until it is released and pressed again', { timeout: 20_000 }, async () => {
+    renderWith(createMemoryStore(), '#/drive');
+    setPads([xbox()]);
+    await frames(150);
+    fireEvent.keyDown(window, { key: 'a' }); // Auto Drive on
+    await frames(300);
+    const auto = () => screen.getByRole('button', { name: /Auto Drive/ }).getAttribute('aria-pressed');
+    expect(auto()).toBe('true');
+    // LT held, the window loses focus and comes back with LT still held: no brake, Auto Drive stays on.
+    fireEvent.blur(window);
+    setPads([xbox({ 6: 1 })]);
+    await frames(300);
+    expect(auto()).toBe('true');
+    expect(Number(screen.getByRole('slider', { name: 'Brake' }).getAttribute('aria-valuenow'))).toBe(0);
+    // Released and pressed again: a real brake, which cancels Auto Drive.
+    setPads([xbox()]);
+    await frames(150);
+    setPads([xbox({ 6: 1 })]);
+    await frames(300);
+    expect(auto()).toBe('false');
+  });
+
+  it('Default for an action whose key is taken asks first; one key drives one action after a reload (Shift up → W → Replace → Throttle Default)', { timeout: 20_000 }, async () => {
+    const store = createMemoryStore();
+    const view = renderWith(store, '#/controls');
+    fireEvent.click(change(/^Change binding for Shift up \(key\): E$/));
+    fireEvent.keyDown(window, { key: 'w' });
+    fireEvent.click(screen.getByRole('button', { name: 'Replace' }));
+    expect(change(/^Change binding for Shift up \(key\): W$/)).toBeTruthy();
+    expect(change(/^Change binding for Throttle \(key\): Not set$/)).toBeTruthy();
+    // Throttle's Default is W, which Shift up now uses: the same conflict dialog, not a silent duplicate.
+    fireEvent.click(screen.getByRole('button', { name: 'Restore default binding for Throttle (key)' }));
+    expect(screen.getByText(/is already used for/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Replace' }));
+    expect(change(/^Change binding for Throttle \(key\): W$/)).toBeTruthy();
+    expect(change(/^Change binding for Shift up \(key\): Not set$/)).toBeTruthy();
+    view.unmount();
+    // Reload, then drive: W is the throttle only (no shift).
+    renderWith(store, '#/controls');
+    expect(change(/^Change binding for Throttle \(key\): W$/)).toBeTruthy();
+    expect(change(/^Change binding for Shift up \(key\): Not set$/)).toBeTruthy();
+    cleanup();
+    renderWith(store, '#/drive');
+    fireEvent.click(screen.getByRole('radio', { name: 'Manual' }));
+    const gear = () => document.querySelector('.paddles__gear-value')!.textContent;
+    fireEvent.keyDown(window, { key: 'w' });
+    await frames(600);
+    expect(Number(screen.getByRole('slider', { name: 'Throttle' }).getAttribute('aria-valuenow'))).toBe(100);
+    expect(gear()).toMatch(/^1\//);
+    fireEvent.keyUp(window, { key: 'w' });
+  });
+
+  it('loads saved bindings that share one key (made before this check) as one action per key', () => {
+    const store = createMemoryStore();
+    store.set(CONTROLS_KEY, JSON.stringify({ version: 1, slots: { key: { shiftUp: { type: 'key', key: 'w' }, throttle: { type: 'key', key: 'w' } }, key2: {}, pad: {}, wheel: {} } }));
+    renderWith(store, '#/controls');
+    expect(change(/^Change binding for Throttle \(key\): W$/)).toBeTruthy();
+    expect(change(/^Change binding for Shift up \(key\): Not set$/)).toBeTruthy();
   });
 });

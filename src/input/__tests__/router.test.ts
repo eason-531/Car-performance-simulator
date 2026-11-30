@@ -16,6 +16,8 @@ import {
 } from '../bindings';
 import { InputRouter, pedalFromAxis, steerFromAxis, type PadSnapshot } from '../gamepad';
 
+const cloneDefaults = (): ControlBindings => JSON.parse(JSON.stringify(DEFAULT_BINDINGS)) as ControlBindings;
+
 const XBOX_ID = 'Xbox Wireless Controller (STANDARD GAMEPAD Vendor: 045e Product: 0b13)';
 const WHEEL_ID = 'Fake Racing Wheel (Vendor: 046d Product: c262)';
 
@@ -201,5 +203,87 @@ describe('InputRouter', () => {
     expect(r.poll(both(wheel({ axes: { 5: 1 } }))).pressed).toEqual([]);
     r.poll(both(wheel()));
     expect(r.poll(both(wheel({ axes: { 5: 1 } }))).pressed).toEqual(['shiftUp']);
+  });
+
+  it('fresh press: keyboard auto-repeat across a focus change does not bring a held pedal back', () => {
+    const { r } = router();
+    r.keyDown('w', false);
+    expect(r.keyPedals().throttle).toBe(1);
+    r.release(); // blur or hide while W is still held
+    expect(r.keyPedals().throttle).toBe(0);
+    for (let i = 0; i < 5; i++) expect(r.keyDown('w', true)).toEqual([]); // the OS keeps repeating the held key
+    expect(r.keyPedals().throttle).toBe(0);
+    r.keyUp('w');
+    r.keyDown('w', false); // a real press
+    expect(r.keyPedals().throttle).toBe(1);
+    // Brake the same way: held across the change, neutral until pressed again.
+    r.keyDown('s', false);
+    r.release();
+    r.keyDown('s', true);
+    expect(r.keyPedals().brake).toBe(0);
+    r.keyDown('s', false);
+    expect(r.keyPedals().brake).toBe(1);
+  });
+
+  it('fresh press: triggers and partial axes held at connect or across a focus change read 0 until released and pressed', () => {
+    const { r } = router(DEFAULT_BINDINGS);
+    // RT fully held, LT half held when the controller appears.
+    for (let i = 0; i < 4; i++) expect(r.poll([xbox({ buttons: { 7: 1, 6: 0.5 } })])).toMatchObject({ throttle: 0, brake: 0 });
+    // Back within the rest band (≤ 5 %): released, so armed; the light touch itself passes through.
+    expect(r.poll([xbox({ buttons: { 7: 0.03, 6: 0 } })]).throttle).toBeCloseTo(0.03, 9);
+    for (const v of [0.25, 0.5, 1]) expect(r.poll([xbox({ buttons: { 7: v } })]).throttle).toBeCloseTo(v, 9);
+    // Focus lost with RT at 60 %: neutral on return until it has been back at rest.
+    r.poll([xbox({ buttons: { 7: 0.6 } })]);
+    r.release();
+    expect(r.poll([xbox({ buttons: { 7: 0.6 } })]).throttle).toBe(0);
+    expect(r.poll([xbox({ buttons: { 7: 0.4 } })]).throttle).toBe(0);
+    r.poll([xbox()]);
+    expect(r.poll([xbox({ buttons: { 7: 0.4 } })]).throttle).toBeCloseTo(0.4, 9);
+    // A wheel pedal axis (resting at +1) pressed half-way when the wheel appears.
+    let b = emptyBindings();
+    b = withBinding(b, 'wheel', 'throttle', { type: 'pedalAxis', index: 1, deviceId: WHEEL_ID, cal: { rest: 1, full: -1, deadzone: 0, invert: false } });
+    const w = router(b).r;
+    expect(w.poll([wheel({ axes: { 1: 0 } })]).throttle).toBe(0);
+    w.poll([wheel()]);
+    expect(w.poll([wheel({ axes: { 1: 0 } })]).throttle).toBeCloseTo(0.5, 9);
+  });
+
+  it('a disconnect leaves the other connected device alone; the returning one needs a fresh press', () => {
+    let b = cloneDefaults();
+    b = withBinding(b, 'wheel', 'throttle', { type: 'pedalAxis', index: 1, deviceId: WHEEL_ID, cal: { rest: 1, full: -1, deadzone: 0, invert: false } });
+    b = withBinding(b, 'wheel', 'shiftUp', { type: 'button', index: 4, deviceId: WHEEL_ID });
+    const { r } = router(b);
+    r.poll([xbox(), wheel()]);
+    expect(r.poll([xbox(), wheel({ axes: { 1: 0 } })]).throttle).toBeCloseTo(0.5, 9);
+    // The Xbox drops out while the wheel pedal stays at 50 %: the wheel keeps driving.
+    expect(r.poll([wheel({ axes: { 1: 0 } })]).throttle).toBeCloseTo(0.5, 9);
+    // It comes back with RT and RB held: no extra throttle, no phantom shift, until released and pressed.
+    expect(r.poll([xbox({ buttons: { 7: 1, 5: 1 } }), wheel({ axes: { 1: 0 } })])).toMatchObject({ throttle: 0.5, pressed: [] });
+    r.poll([xbox(), wheel({ axes: { 1: 0 } })]);
+    expect(r.poll([xbox({ buttons: { 7: 1, 5: 1 } }), wheel({ axes: { 1: 0 } })])).toMatchObject({ throttle: 1, pressed: ['shiftUp'] });
+    // The wheel's own paddle still shifts after the Xbox went away and came back.
+    r.poll([xbox(), wheel()]);
+    expect(r.poll([xbox(), wheel({ buttons: { 4: 1 } })]).pressed).toEqual(['shiftUp']);
+  });
+
+  it('standard defaults act only on standard-layout controllers: an unmapped wheel drives nothing', () => {
+    const { r } = router(DEFAULT_BINDINGS);
+    // Wheel only, not mapped: its buttons 6 and 7 (brake/throttle on a standard pad) and 4/5 do nothing.
+    r.poll([wheel()]);
+    for (let i = 0; i < 3; i++) {
+      expect(r.poll([wheel({ buttons: { 6: 1, 7: 1, 5: 1, 4: 1 } })])).toMatchObject({ throttle: 0, brake: 0, pressed: [] });
+      r.poll([wheel()]);
+    }
+    // Standard controller alone: the defaults work.
+    r.poll([xbox()]);
+    expect(r.poll([xbox({ buttons: { 7: 0.5, 5: 1 } })])).toMatchObject({ throttle: 0.5, pressed: ['shiftUp'] });
+    // Both connected, wheel mapped to itself: each drives through its own bindings.
+    let b = cloneDefaults();
+    b = withBinding(b, 'wheel', 'brake', { type: 'pedalAxis', index: 2, deviceId: WHEEL_ID, cal: { rest: 1, full: -1, deadzone: 0, invert: false } });
+    const both = router(b).r;
+    both.poll([wheel(), xbox()]);
+    const p = both.poll([wheel({ axes: { 2: -1 }, buttons: { 7: 1 } }), xbox({ buttons: { 7: 0.25 } })]);
+    expect(p.brake).toBe(1); // the wheel's mapped pedal
+    expect(p.throttle).toBeCloseTo(0.25, 9); // the Xbox trigger; the wheel's button 7 is not a default throttle
   });
 });

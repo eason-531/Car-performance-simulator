@@ -27,6 +27,8 @@ export class SimClock {
   accruedS = 0;
   /** Owed time dropped by the cap, s. */
   droppedS = 0;
+  /** Owed time abandoned because the timeline restarted (reset, new car), s. */
+  discardedS = 0;
   private readonly o: Required<SimClockOptions>;
 
   constructor(opts: SimClockOptions) {
@@ -49,6 +51,17 @@ export class SimClock {
     }
   }
 
+  /** Wall time (ms, same clock as `accrue`) up to which the simulation has run; null before the first call. */
+  get cursorMs(): number | null {
+    return this.last === null ? null : this.last - this.owedS * 1000;
+  }
+
+  /** Abandon the owed time: a reset or a new car starts a new timeline, so old wall time is not replayed into it. */
+  discard(): void {
+    this.discardedS += this.owedS;
+    this.owedS = 0;
+  }
+
   /** Steps owed now. */
   get pendingSteps(): number {
     return Math.floor(this.owedS / this.o.stepS + 1e-9);
@@ -56,21 +69,26 @@ export class SimClock {
 
   /**
    * Run owed steps until none are left or `budgetMs` (measured with `now`) is
-   * spent. Returns how many ran and whether some are still owed.
+   * spent. Each step is told the wall time (ms) at which its interval starts, so
+   * inputs and commands can be applied at their logical time. Returns how many
+   * ran and whether some are still owed.
    */
-  drain(step: () => void, budgetMs: number, now: () => number): { steps: number; more: boolean } {
+  drain(step: (wallMs: number) => void, budgetMs: number, now: () => number, maxSteps = Infinity): { steps: number; more: boolean } {
     const deadline = now() + budgetMs;
+    const stepMs = this.o.stepS * 1000;
     let ran = 0;
-    let n = this.pendingSteps;
+    let n = Math.min(this.pendingSteps, maxSteps);
+    const total = this.pendingSteps;
     while (n > 0) {
       const chunk = Math.min(n, this.o.chunkSteps);
-      for (let i = 0; i < chunk; i++) step();
+      const start = (this.last ?? 0) - this.owedS * 1000;
+      for (let i = 0; i < chunk; i++) step(start + i * stepMs);
       ran += chunk;
       n -= chunk;
       this.owedS -= chunk * this.o.stepS;
       if (now() >= deadline) break;
     }
     if (this.owedS < 0) this.owedS = 0;
-    return { steps: ran, more: n > 0 };
+    return { steps: ran, more: total - ran > 0 };
   }
 }
