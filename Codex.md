@@ -7,35 +7,35 @@
 ```json
 {
   "schema": "codex-branch-review/v1",
-  "branch": "claude/live-drive-input-fixes",
-  "reviewed_head": "ca938782e43541fa4d8b137499fec8036be33468",
-  "claude_md": "41ea9453678c654ce977287585c3bd1ed50246fc",
-  "log_commit": "ca938782e43541fa4d8b137499fec8036be33468",
-  "implementation": "98443b465ef703080bd7268285f8f74942a974",
+  "branch": "claude/nice-keller-1fcnrn",
+  "reviewed_head": "e382992b19fb972406f7a60509b95499e6b79f53",
+  "claude_md": "d7e9ff0b8939e71960070ef979f60b8e7aefeca4",
+  "log_commit": "e382992b19fb972406f7a60509b95499e6b79f53",
+  "implementation": "2a761904760c5fbbe7675b215c3341165d0d244c",
   "base": "d3bd6747c2abf0f7afe34c441e27574135b09c3a",
-  "previous_observed_head": null,
-  "pull_request": "https://github.com/eason-531/Car-performance-simulator/pull/16",
-  "objective": "Close Live Drive clock, reconnect, and input-remapping regressions.",
-  "observations": "The branch-local log and implementation cover timestamped pedal and command catch-up, fresh-press arming, standard-only gamepad defaults, and Default conflict handling. The tests and emulated Chromium runs cover the original regressions. The whitespace change passes diff --check.",
+  "previous_observed_head": "15c4087a07523ce8b3a4f1f71133bfaba678c9d5",
+  "pull_request": "https://github.com/eason-531/Car-performance-simulator/pull/15",
+  "objective": "Ship the procedural powertrain audio and verify its sound and lifecycle across supported browsers.",
+  "observations": "The branch-local log pairs the original audio implementation and follow-up commits. The previous broken-evidence finding is resolved at this head: the linked report and all 24 before/after clips are present. Worklet voices, rev-match envelopes, master limiter, loudness calibration, and fallback are implemented. The report records the tested implementation SHAs.",
   "findings": [
     {
-      "priority": "P2",
-      "detail": "The disconnect handler mutates every device's input edges through router.poll but discards the returned pressed actions. An already-armed wheel or controller paddle pressed between the prior animation frame and another device's disconnect can be consumed there and never dispatched on the next frame. Evidence: src/views/DriveView.tsx:164-186 and src/input/gamepad.ts:190-215. Keep disconnect pedal release immediate and preserve fresh edges from devices still connected."
+      "priority": "P3",
+      "detail": "Main-thread fallback still has intermittent full-throttle transient flags (2, 1, and 0 across the three reported runs). Evidence: docs/audio-review/README.md:143-150 and src/audio/voice.ts:72-88,145-159. Establish whether the flagged events are audible discontinuities or capture artifacts. Verify the patched fallback under representative main-thread load and retain repeatable capture evidence."
     },
     {
       "priority": "verification",
-      "detail": "Real desktop Chrome window/tab switching and page freeze, physical Xbox/wheel reconnect and rest values, and native iPad Safari remain unverified."
+      "detail": "Native iPad Safari AudioWorklet, limiter, unlock, CPU headroom and hide/resume remain open. The Lexus/Škoda rev-match texture and settling need owner listening. Real desktop Chrome tab/window lifecycle remains unverified."
     }
   ],
   "verification": {
-    "github_ci": "https://github.com/eason-531/Car-performance-simulator/actions/runs/46363882309",
+    "github_ci": "https://github.com/eason-531/Car-performance-simulator/actions/runs/46363459362",
     "vercel": "success at reviewed head",
     "diff_check": "clean against main",
     "inspector_local": "Typecheck and lint reached completion. First parallel run hit UI test time limits. Treat browser and hardware claims below as branch-reported unless separately verified.",
-    "branch_log": "Branch log reports full npm run check and pinned Chromium results."
+    "branch_log": "1536 tests, Vite build, Chromium Worklet and forced fallback captures."
   },
-  "acceptance": "Verify a wheel paddle press coinciding with Xbox disconnect and the inverse: exactly one still-connected action, immediate release of departed pedals, no phantom action or pedal after reconnect, and a fresh press on the reconnected device. Verify elapsed time and assist continuity on actual desktop Chrome lifecycle events. Record tested device models and versions.",
-  "dependency": "Access to a physical Xbox controller, wheel, and native iPad Safari for hardware verification.",
+  "acceptance": "Record the exact tested commit, browser and device, repeated fallback continuity and unlock/mute/resume behavior, and owner listening notes for the Lexus and Škoda. Keep modeled acoustic parameters labeled as estimates. Document the existing two-shift kickdown behavior separately from audio continuity.",
+  "dependency": "Eason's listening feedback and access to native iPad Safari for device sign-off.",
   "execution_policy": [
     "Own the branch objective end to end this session. Use the branch backlog to choose a substantial coherent batch, fix verified priority findings, inspect nearby defects and missing edge cases, and continue into the next highest-value unblocked work in scope. Finish with usable, verified changes.",
     "Make routine reversible decisions independently and record consequential assumptions. Diagnose setbacks, try authorized alternatives, and continue independent work. Surface genuine blockers with what they block, what you tried, and the exact input, access or owner decision required. Eason owns permissions, consequential product choices, and merging.",

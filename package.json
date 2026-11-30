@@ -17,7 +17,8 @@
     "test:watch": "vitest",
     "check": "npm run typecheck && npm run lint && npm run test && vite build",
     "generate:stats": "UPDATE_GENERATED=1 vitest run src/data/catalog/__tests__/stockStats.test.ts",
-    "generate:gaps": "UPDATE_GENERATED=1 vitest run src/data/catalog/__tests__/gapsReport.test.ts"
+    "generate:gaps": "UPDATE_GENERATED=1 vitest run src/data/catalog/__tests__/gapsReport.test.ts",
+    "generate:audio": "UPDATE_GENERATED=1 vitest run src/audio/__tests__/calibration.test.ts"
   },
   "dependencies": {
     "react": "^19.3.1",
