@@ -127,7 +127,7 @@ export const entry: CatalogEntry = {
     tires: { sizes: [staggered('r20', '255/35 R20 front, 315/30 R20 rear', { widthMm: 255, aspectPct: 35, rimIn: 20 }, { widthMm: 315, aspectPct: 30, rimIn: 20 }, 'Assumed standard size')], compound: 'uhp', gripScale: GRIP },
     speedLimiterKmh: 340,
     factory: { topSpeedKmh: 340 },
-    hybrid: { description: 'Three motors: MGUK between engine and gearbox, two front motors (RAC-e) that decouple at speed', inputMotor: { peakPowerKw: 80, peakTorqueNm: 250, maxRpm: 8100 }, axleMotors: [{ axle: 'front', peakPowerKw: 45, peakTorqueNm: 120, maxRpm: 16300, reduction: 10 }, { axle: 'front', peakPowerKw: 45, peakTorqueNm: 120, maxRpm: 16300, reduction: 10 }], systemPowerKw: 735, batteryPowerKw: 162 },
+    hybrid: { description: 'Three motors: MGUK between engine and gearbox, two front motors (RAC-e) that decouple at speed', engineFrontShare: [0, 0], inputMotor: { peakPowerKw: 80, peakTorqueNm: 250, maxRpm: 8100 }, axleMotors: [{ axle: 'front', peakPowerKw: 45, peakTorqueNm: 120, maxRpm: 16300, reduction: 10 }, { axle: 'front', peakPowerKw: 45, peakTorqueNm: 120, maxRpm: 16300, reduction: 10 }], systemPowerKw: 735, batteryPowerKw: 162 },
     provenance: [
       { parameter: 'System output', value: '1,000 CV (986 hp, 735 kW)', status: 'reported', source: 'Ferrari system rating as transcribed in this entry' },
       { parameter: 'Peak power', value: 'Engine 780 CV @ 7,500 rpm (system rating in the row above)', status: 'estimated', source: 'Recalled published figure; not verified from a reachable source (bounded estimate)' },
@@ -140,8 +140,8 @@ export const entry: CatalogEntry = {
       { parameter: 'Tire size', value: '255/35 R20 front, 315/30 R20 rear', status: 'estimated', source: 'Recalled published figure; not verified from a reachable source (bounded estimate)' },
       { parameter: 'Dimensions', value: '4,710 × 1,972 × 1,186 mm, WB 2,650 mm', status: 'estimated', source: 'Recalled published figure; not verified from a reachable source (bounded estimate)' },
       { parameter: 'Top speed', value: '340 km/h', status: 'estimated', source: 'Recalled published figure; not verified from a reachable source (bounded estimate)' },
-      { parameter: 'Tire grip calibration', value: `×${GRIP}`, status: 'estimated', source: 'Fitted to the MotorTrend 0–60 mph 2.1 s (1-ft rollout): sim 2.10 s' },
-      { parameter: 'Drivetrain efficiency', value: `${Math.round(EFF * 1000) / 10} %`, status: 'estimated', source: 'Fitted to the MotorTrend ¼ mile 9.6 s @ 145.2 mph: sim 9.51 s @ 146.3 mph (rollout). Low because the assumed motor split and DCT ratios carry the uncertainty' },
+      { parameter: 'Tire grip calibration', value: `×${GRIP}`, status: 'estimated', source: 'Fitted to the MotorTrend 0–60 mph 2.1 s (1-ft rollout) at the ×1.15 cap (the highest grip calibration in the catalog): sim 2.15 s with per-axle traction (engine and MGUK on the rear axle\'s grip, RAC-e motors on the front\'s; +0.05 s residual left visible). Was 2.10 s under a pooled-grip model' },
+      { parameter: 'Drivetrain efficiency', value: `${Math.round(EFF * 1000) / 10} %`, status: 'estimated', source: 'Fitted to the MotorTrend ¼ mile 9.6 s @ 145.2 mph: sim 9.54 s @ 146.2 mph (rollout, per-axle traction). Low because the assumed motor split and DCT ratios carry the uncertainty' },
     ],
   }),
 };

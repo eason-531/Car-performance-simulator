@@ -63,6 +63,11 @@ export interface SimHybrid {
   batteryPowerW: number;
   /** Axle-motor gear efficiency. */
   axleEfficiency: number;
+  /**
+   * With axle motors: the engine driveline's feasible front share, [min, max]. Traction is then per axle
+   * (each axle: its motors + its share of the engine, within its own grip); null = no axle motors.
+   */
+  engineFrontShare: readonly [number, number] | null;
 }
 
 export interface SimElectric {

@@ -1,7 +1,7 @@
 import { ATMOSPHERE_BAR, FIXED_DT, GRAVITY, MAX_BRAKE_G, TRACTION_CONTROL_EFFICIENCY } from './constants';
 import { engineTorque, idleThrottle, stepManifold } from './engine';
 import { electricOutput } from './electric';
-import { aeroDragN, axleLoads, rollingResistanceN, tractionLimitN } from './forces';
+import { aeroDragN, axleLoads, axleTractionForce, rollingResistanceN, tractionLimitN } from './forces';
 import { autoShiftTarget, manualStallProtection, type ShiftContext } from './gearbox';
 import { torqueConverterTorques } from './torqueConverter';
 import type { DriverInput, ShiftMode, SimBoost, SimElectric, SimState, SimVehicle } from './types';
@@ -194,6 +194,7 @@ export class VehicleSimulator {
     const s = this.state;
     if (s.shift) return { ok: false, reason: 'Shift in progress' };
     const cvt = this.vehicle.transmission.cvt;
+    if (cvt && !this.virtualActive && cvt.simulatedSteps === false) return { ok: false, reason: 'Continuous e-CVT: no gears to select' };
     if (cvt && !this.virtualActive) {
       // Paddles command a simulated step. Repeated requests step on from the
       // commanded step (the pulleys follow at the step rate); the first request
@@ -437,13 +438,16 @@ export class VehicleSimulator {
     // Hybrid axle motors drive their axle directly; the battery and the system rating cap the total.
     let axleMotorForce = 0;
     let axleMotorW = 0;
+    let frontMotorForce = 0;
     if (hy && hy.axleMotors.length > 0 && motorDemand > 0) {
       const wheelW = s.speed / r;
       for (const m of hy.axleMotors) {
         const wm = wheelW * m.reduction;
         if (radSToRpm(wm) > m.maxRpm) continue;
         const tm = motorDemand * Math.min(m.peakTorqueNm, m.peakPowerW / Math.max(wm, 1));
-        axleMotorForce += (tm * m.reduction * hy.axleEfficiency) / r;
+        const f = (tm * m.reduction * hy.axleEfficiency) / r;
+        axleMotorForce += f;
+        if (m.axle === 'front') frontMotorForce += f;
         axleMotorW += tm * wm;
       }
       const engineW = Math.max(0, engineT * rpmToRadS(s.engineRpm));
@@ -451,13 +455,28 @@ export class VehicleSimulator {
       if (axleMotorW > 1e-9 && availW < axleMotorW) {
         const k = Math.max(0, availW) / axleMotorW;
         axleMotorForce *= k;
+        frontMotorForce *= k;
         axleMotorW *= k;
       }
     }
     if (hy) s.motorPowerKw = (inputMotorW + axleMotorW) / 1000;
     const engineForce = engineOnlyForce + axleMotorForce;
     const tractionMax = tractionLimitN(v, s.accelFiltered) * TRACTION_CONTROL_EFFICIENCY;
-    const driveForce = clamp(engineForce, -tractionMax, tractionMax);
+    let driveForce: number;
+    let overGrip: boolean;
+    let underGrip: boolean;
+    if (hy?.engineFrontShare && engineForce > 0) {
+      // Through-the-road hybrid: per-axle grip, each axle carrying its motors and its share of the engine.
+      const loads = axleLoads(v, s.accelFiltered);
+      const k = v.tireMu * TRACTION_CONTROL_EFFICIENCY;
+      driveForce = axleTractionForce(engineOnlyForce, frontMotorForce, axleMotorForce - frontMotorForce, k * loads.front, k * loads.rear, hy.engineFrontShare);
+      overGrip = driveForce < engineForce - 1e-9;
+      underGrip = false;
+    } else {
+      driveForce = clamp(engineForce, -tractionMax, tractionMax);
+      overGrip = engineForce > tractionMax;
+      underGrip = engineForce < -tractionMax;
+    }
 
     // 7. Resistances and integration ------------------------------------------
     const m = v.massKg;
@@ -472,19 +491,14 @@ export class VehicleSimulator {
     const accelEngine = (engineForce - resist) / engineMass;
     const accelTraction = (driveForce - resist) / carMass;
     // Held on the brakes the wheels cannot spin, so traction control stays idle.
-    s.tractionLimited = engineForce > tractionMax && accelTraction < accelEngine && !stationaryHold;
+    s.tractionLimited = overGrip && accelTraction < accelEngine && !stationaryHold;
 
     let accel: number;
     if (s.speed <= 1e-6 && driveForce - resist <= 0) {
       accel = 0;
       s.speed = 0;
     } else {
-      accel =
-        engineForce > tractionMax
-          ? Math.min(accelEngine, accelTraction)
-          : engineForce < -tractionMax
-            ? Math.max(accelEngine, accelTraction)
-            : accelEngine;
+      accel = overGrip ? Math.min(accelEngine, accelTraction) : underGrip ? Math.max(accelEngine, accelTraction) : accelEngine;
       s.speed = Math.max(0, s.speed + accel * dt);
       if (s.speed === 0) accel = 0;
     }
@@ -523,12 +537,14 @@ export class VehicleSimulator {
     s.shift = null;
     let target: number;
     let rate = c.ratioRatePerS;
-    const stepping = this.shiftMode === 'auto' && throttle >= c.stepThrottle && s.speed >= 0.8;
-    if (this.shiftMode === 'auto') this.cvtCommanded = false;
+    // A continuous e-CVT has no steps to hold: Manual behaves as the automatic ratio control.
+    const manual = this.shiftMode === 'manual' && c.simulatedSteps !== false;
+    const stepping = !manual && c.simulatedSteps !== false && throttle >= c.stepThrottle && s.speed >= 0.8;
+    if (!manual) this.cvtCommanded = false;
     if (s.speed < 0.8) {
       s.gear = 1;
       target = c.ratioLow;
-    } else if (this.shiftMode === 'manual') {
+    } else if (manual) {
       // Stall protection: drop a step before the engine lugs below idle.
       if (s.gear > 1 && rpmAt(steps[s.gear - 1]) < this.vehicle.engine.idleRpm * 1.05) s.gear -= 1;
       target = steps[s.gear - 1];
@@ -546,12 +562,14 @@ export class VehicleSimulator {
       if (s.gear === n) target = Math.min(target, Math.max(c.ratioHigh, c.holdRpm / Math.max(rpmAt(1), 1)));
       rate = c.stepRatePerS;
     } else {
-      const rpmTarget = brake > 0.1 ? c.brakingRpm : lerp(c.partThrottleRpm[0], c.partThrottleRpm[1], Math.min(1, throttle / c.stepThrottle) ** 1.5);
+      // A continuous e-CVT spans the whole pedal travel (full throttle reaches the top of the map).
+      const span = c.simulatedSteps === false ? 1 : c.stepThrottle;
+      const rpmTarget = brake > 0.1 ? c.brakingRpm : lerp(c.partThrottleRpm[0], c.partThrottleRpm[1], Math.min(1, throttle / span) ** 1.5);
       target = clamp(rpmTarget / Math.max(rpmAt(1), 1), c.ratioHigh, c.ratioLow);
     }
     s.cvtStepping = stepping;
     s.cvtRatio = clamp(s.cvtRatio + clamp(target - s.cvtRatio, -rate * dt, rate * dt), c.ratioHigh, c.ratioLow);
-    if (!stepping && this.shiftMode === 'auto' && s.speed >= 0.8) {
+    if (!stepping && !manual && s.speed >= 0.8) {
       // Display the nearest simulated step.
       let best = 1;
       steps.forEach((r, i) => {

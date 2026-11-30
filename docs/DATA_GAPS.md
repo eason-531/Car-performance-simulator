@@ -88,9 +88,8 @@ Spec-sheet leads already supplied are kept in [docs/spec-sheets/](spec-sheets/20
 
 ### 2023 Toyota Prius Limited AWD
 
-- Unconfirmed inputs: Peak power (using Engine 150 hp @ 6,000 rpm (system rating in the row above)); Peak torque (using Engine 139 lb-ft @ 4,400–5,200 rpm); Hybrid motors (using MG2 83 kW / 206 Nm through ≈ 10:1 to the front; rear motor 30 kW / 84 Nm through ≈ 10.5:1; battery limit 45 kW; system limit 146 kW); Tire size (using 195/50 R19); Dimensions (using 4,600 × 1,780 × 1,430 mm, WB 2,750 mm)
-- Also missing: MotorTrend Limited AWD first test (roster source); Power-split gearing and motor ratings; Tire size; Drag coefficient
-- Consulted: [MotorTrend](https://www.motortrend.com/reviews/2023-toyota-prius-limited-awd-first-test-review) · [Motor1](https://www.motor1.com/reviews/626466/2023-toyota-prius-first-drive/) · [The Auto Channel (citing Car and Driver)](https://www.theautochannel.com/news/2023/05/29/1288731-2023-toyota-prius-limited-review-by-david-colman-video.html)
+- Also missing: Power-split gearing (planetary and MG1 behaviour; modelled as a continuous CVT); Motor torque, reductions and battery power limit; Frontal area
+- Consulted: [Toyota](https://www.toyota.com/content/dam/toyota/brochures/pdf/2023/prius_ebrochure.pdf) · [MotorTrend](https://www.motortrend.com/reviews/2023-toyota-prius-limited-awd-first-test-review) · [Motor1](https://www.motor1.com/reviews/626466/2023-toyota-prius-first-drive/)
 
 ### 2025 Hyundai Elantra N DCT
 
@@ -208,7 +207,7 @@ Spec-sheet leads already supplied are kept in [docs/spec-sheets/](spec-sheets/20
 ### 2018 Mercedes-AMG E 63 S Wagon 4MATIC+
 
 - Unconfirmed inputs: Tire size (using 265/35 R20 front, 295/30 R20 rear); Dimensions (using 4,995 × 1,907 × 1,469 mm, WB 2,939 mm)
-- Also missing: Car and Driver 2018 E 63 S wagon test (roster source) — the model is uncalibrated without it; MCT launch rpm and shift timing (estimated); Power and torque rpm bands, dimensions (recalled); Curb mass; Tire size; Drag coefficient
+- Also missing: MCT shift timing (estimated); Power and torque rpm bands, dimensions (recalled); Tire size; Drag coefficient
 - Consulted: [Car and Driver](https://www.caranddriver.com/reviews/a19056498/2018-mercedes-amg-e63-s-wagon-test-review/) · [Autoblog](https://www.autoblog.com/2018/06/29/2018-mercedes-amg-e-63-s-wagon-review-quick-spin/) · [Mercedes-Benz USA](https://media.mbusa.com/releases/amg-e-class-wagon-an-american-tradition)
 
 ### 2020 Volvo V60 T8 Polestar Engineered
