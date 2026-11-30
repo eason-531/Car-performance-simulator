@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { PowertrainSound, SoundButton } from '../audio/PowertrainAudio';
+import { DRAG_LANE_MIX_DB, PowertrainSound, SoundButton } from '../audio/PowertrainAudio';
 import { Icon } from '../components/Icon';
 import { CarPickerDialog } from '../components/catalog/CarPicker';
 import { ClassBadge } from '../components/catalog/CatalogBrowser';
@@ -132,6 +132,7 @@ export function DragRaceView() {
           key={i}
           spec={specs[i]}
           pan={i === 0 ? -0.45 : 0.45}
+          mixDb={DRAG_LANE_MIX_DB}
           frame={playback.playing ? { ...pos[i], throttle: launchThrottle(launch, raceTime) } : null}
         />
       ))}

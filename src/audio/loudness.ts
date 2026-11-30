@@ -94,3 +94,34 @@ export function peakDb(channels: readonly Float32Array[]): number {
   for (const c of channels) for (let i = 0; i < c.length; i++) peak = Math.max(peak, Math.abs(c[i]));
   return peak > 0 ? 20 * Math.log10(peak) : -Infinity;
 }
+
+/** 4× oversampling kernel: 48-tap windowed sinc per phase (BS.1770 true-peak style). */
+const TP_TAPS = 24;
+const TP_KERNEL = [0.25, 0.5, 0.75].map((frac) =>
+  Float64Array.from({ length: 2 * TP_TAPS }, (_, j) => {
+    const t = j - TP_TAPS + 1 - frac;
+    const sinc = Math.abs(t) < 1e-12 ? 1 : Math.sin(Math.PI * t) / (Math.PI * t);
+    return sinc * (0.5 + 0.5 * Math.cos((Math.PI * t) / (TP_TAPS + 1)));
+  }),
+);
+
+/** True peak (4× oversampled), dBTP. */
+export function truePeakDb(channels: readonly Float32Array[]): number {
+  let peak = 0;
+  for (const x of channels) {
+    for (let i = 0; i < x.length; i++) {
+      const a = Math.abs(x[i]);
+      if (a > peak) peak = a;
+      if (i < TP_TAPS - 1 || i + TP_TAPS >= x.length) continue;
+      // Only look between samples that could matter (within 6 dB of the running peak).
+      if (a < peak * 0.5 && Math.abs(x[i + 1]) < peak * 0.5) continue;
+      for (const k of TP_KERNEL) {
+        let v = 0;
+        for (let j = 0; j < k.length; j++) v += x[i - TP_TAPS + 1 + j] * k[j];
+        const m = Math.abs(v);
+        if (m > peak) peak = m;
+      }
+    }
+  }
+  return peak > 0 ? 20 * Math.log10(peak) : -Infinity;
+}

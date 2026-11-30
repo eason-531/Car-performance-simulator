@@ -69,14 +69,14 @@ export const LOUDNESS_TRIM_DB: Readonly<Record<string, number>> = {
   "2018-lamborghini-huracan-performante-lp-640-4-us-coupe-awd-7dct": -12.97,
   "2017-acura-nsx-us-coupe-awd-9dct": -6.14,
   "2021-ferrari-sf90-stradale-assetto-fiorano-us-coupe-awd-8dct": -6.77,
-  "2020-porsche-taycan-turbo-s-us-sedan-awd-ev2": -6.32,
-  "2025-hyundai-ioniq-5-n-us-cuv-awd-ev": -7.99,
+  "2020-porsche-taycan-turbo-s-us-sedan-awd-ev2": -8.53,
+  "2025-hyundai-ioniq-5-n-us-cuv-awd-ev": -10.24,
   "2025-hyundai-ioniq-5-n-us-cuv-awd-ev#virtual": -7.29,
-  "2021-tesla-model-s-plaid-us-liftback-awd-ev": -7.82,
-  "2024-lucid-air-sapphire-us-sedan-awd-ev": -9.36,
-  "2024-tesla-model-3-performance-us-sedan-awd-ev": -5.86,
-  "2023-kia-ev6-gt-us-cuv-awd-ev": -7.89,
-  "2022-rivian-r1t-launch-edition-us-pickup-awd-ev": -9.24,
+  "2021-tesla-model-s-plaid-us-liftback-awd-ev": -10.03,
+  "2024-lucid-air-sapphire-us-sedan-awd-ev": -11.59,
+  "2024-tesla-model-3-performance-us-sedan-awd-ev": -8.05,
+  "2023-kia-ev6-gt-us-cuv-awd-ev": -10.11,
+  "2022-rivian-r1t-launch-edition-us-pickup-awd-ev": -11.44,
   "2008-bugatti-veyron-16-4-us-coupe-awd-7dct": -8.2,
   "2017-bugatti-chiron-eu-coupe-awd-7dct": -8.08,
   "2006-koenigsegg-ccx-eu-coupe-rwd-6mt": -9.56,
@@ -86,5 +86,5 @@ export const LOUDNESS_TRIM_DB: Readonly<Record<string, number>> = {
   "2020-bugatti-chiron-pur-sport-eu-coupe-awd-7dct": -7.89,
   "2010-bugatti-veyron-16-4-super-sport-us-coupe-awd-7dct": -8.13,
   "1994-mclaren-f1-uk-coupe-rwd-6mt": -14,
-  "2022-rimac-nevera-eu-coupe-awd-ev": -10.06
+  "2022-rimac-nevera-eu-coupe-awd-ev": -12.31
 };

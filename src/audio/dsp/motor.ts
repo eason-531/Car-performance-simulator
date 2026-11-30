@@ -137,7 +137,10 @@ export class MotorSynth implements Synth {
         l += s * (0.5 - 0.35 * m.pan);
         r += s * (0.5 + 0.35 * m.pan);
       }
-      const whine = excite * 0.05;
+      // Low-speed presence: a full-power launch is carried by the motor orders and the inverter even while
+      // the orders are still low in pitch (otherwise a launch sounds ~10 LU quieter than the same power at speed).
+      const lowSpeed = Math.max(rev, 0.08) ** -0.45;
+      const whine = excite * 0.05 * lowSpeed;
       l *= whine;
       r *= whine;
 
@@ -146,7 +149,7 @@ export class MotorSynth implements Synth {
       this.meshPhase += meshHz * dt;
       if (this.meshPhase >= 1) this.meshPhase -= Math.floor(this.meshPhase);
       const mesh = meshHz < nyquistGuard
-        ? Math.sin(2 * Math.PI * this.meshPhase) * v.mesh.level * 0.03 * (0.2 + 0.8 * Math.max(torque, regen)) * moving
+        ? Math.sin(2 * Math.PI * this.meshPhase) * v.mesh.level * 0.03 * (0.2 + 0.8 * Math.max(torque, regen)) * moving * lowSpeed
         : 0;
 
       // Inverter carrier with sidebands at the electrical frequency.
@@ -156,7 +159,7 @@ export class MotorSynth implements Synth {
       if (this.invPhase >= 1) this.invPhase -= Math.floor(this.invPhase);
       if (this.sidePhase >= 1) this.sidePhase -= Math.floor(this.sidePhase);
       const inv = Math.sin(2 * Math.PI * this.invPhase) * (0.6 + 0.4 * Math.cos(2 * Math.PI * this.sidePhase))
-        * v.inverter.level * 0.012 * (0.15 + 0.85 * torque) * moving;
+        * v.inverter.level * 0.012 * (0.15 + 0.85 * torque) * (1 + 1.5 * torque * (1 - rev)) * moving;
 
       const hum = (this.humLp.process(n) * 2.2 + this.humBand.process(n) * 0.5) * v.hum * 0.05 * (0.3 + 0.7 * excite) * (0.3 + 0.7 * rev);
 

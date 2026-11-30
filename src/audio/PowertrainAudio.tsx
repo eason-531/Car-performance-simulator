@@ -8,6 +8,9 @@ import { seedFor } from './render';
 import { createBus, loadVoiceProcessor, PowertrainVoice, type AudioBus, type SoundFrame } from './voice';
 import { voicingFor, voicingKey } from './voicing';
 
+/** Each Drag Race lane sits 3 dB down so two cars together land at the same loudness as one car elsewhere. */
+export const DRAG_LANE_MIX_DB = -3;
+
 interface Ready {
   context: AudioContext;
   bus: AudioBus & { dispose(): void };
@@ -123,12 +126,14 @@ export function SoundButton() {
  * real time the frames advance (Tests play back at 4×), so inferred shifts keep
  * pace with the gauges.
  */
-export function PowertrainSound({ spec, frame, virtualShift = false, pan = 0, timeScale = 1 }: {
+export function PowertrainSound({ spec, frame, virtualShift = false, pan = 0, timeScale = 1, mixDb = 0 }: {
   spec: VehicleSpec;
   frame: SoundFrame | null;
   virtualShift?: boolean;
   pan?: number;
   timeScale?: number;
+  /** Mix gain on top of the loudness trim: two simultaneous cars (Drag Race) each sit 3 dB lower. */
+  mixDb?: number;
 }) {
   const ready = useContext(AudioSession)?.ready ?? null;
   const audible = frame !== null;
@@ -147,7 +152,7 @@ export function PowertrainSound({ spec, frame, virtualShift = false, pan = 0, ti
   useLayoutEffect(() => {
     if (!ready || !audible) return;
     const v = new PowertrainVoice(ready.context, ready.bus, voice.voicing, voice.profile, {
-      trimDb: loudnessTrimDb(spec, virtualShift),
+      trimDb: loudnessTrimDb(spec, virtualShift) + mixDb,
       seed: seedFor(voice.key),
       pan,
       timeScale,
@@ -158,7 +163,7 @@ export function PowertrainSound({ spec, frame, virtualShift = false, pan = 0, ti
       current.current = null;
       v.dispose();
     };
-  }, [ready, audible, voice, spec, virtualShift, pan, timeScale]);
+  }, [ready, audible, voice, spec, virtualShift, pan, timeScale, mixDb]);
 
   useLayoutEffect(() => {
     if (frame) current.current?.update(frame);
