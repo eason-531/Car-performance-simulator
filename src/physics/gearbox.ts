@@ -6,6 +6,14 @@ import { lerp } from './units';
  * Gearbox helpers and the automatic shift schedule (TCU logic).
  */
 
+/**
+ * A continuous e-CVT (power split): no driver-selectable steps and no Step Shift program, so no Manual mode,
+ * paddles or shift lights. Accepts the catalog transmission or the simulator's.
+ */
+export function isContinuousCvt(t: { cvt?: { simulatedSteps?: boolean } }): boolean {
+  return t.cvt?.simulatedSteps === false;
+}
+
 /** Engine-side rpm of the gearbox input shaft for a wheel speed. */
 export function inputRpmFromWheel(wheelRpm: number, transmission: SimTransmission, gear: number): number {
   return wheelRpm * transmission.overallRatios[gear - 1];

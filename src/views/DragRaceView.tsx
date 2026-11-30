@@ -11,6 +11,7 @@ import { findEntry } from '../data/catalog';
 import { getVehicle } from '../data/vehicles';
 import type { CarChoice } from '../storage/settings';
 import { fmt, fmtSeconds } from '../lib/format';
+import { isContinuousCvt } from '../physics/gearbox';
 import { computeDyno } from '../physics/dyno';
 import { DISTANCES_M } from '../physics/metrics';
 import { launchThrottle, runDragRace, sampleAt, type DragLaneResult, type LaunchTechnique } from '../physics/runners';
@@ -211,6 +212,7 @@ export function DragRaceView() {
             label={labels[i]}
             color={colors[i]}
             sample={hud[i]}
+            continuous={isContinuousCvt((i === 0 ? simA : simB).transmission)}
             raceTime={raceTime}
             phase={phase}
             winner={race.winner === i}
@@ -282,6 +284,7 @@ function LaneHud({
   label,
   color,
   sample,
+  continuous,
   raceTime,
   phase,
   winner,
@@ -290,6 +293,8 @@ function LaneHud({
   label: string;
   color: string;
   sample: { speedKmh: number; gear: number; rpm: number };
+  /** Continuous e-CVT: no gear number to show. */
+  continuous: boolean;
   raceTime: number;
   phase: Phase;
   winner: boolean;
@@ -306,7 +311,7 @@ function LaneHud({
           <span className="lane-hud__unit">km/h</span>
         </div>
         <div className="lane-hud__meta">
-          {phase === 'setup' ? 'Staged' : `Gear ${sample.gear} · ${fmt(Math.round(sample.rpm / 10) * 10)} rpm`}
+          {phase === 'setup' ? 'Staged' : `${continuous ? 'e-CVT' : `Gear ${sample.gear}`} · ${fmt(Math.round(sample.rpm / 10) * 10)} rpm`}
         </div>
         <div className="lane-hud__time">
           {finished ? (

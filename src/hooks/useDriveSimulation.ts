@@ -25,6 +25,8 @@ export interface DriveSnapshot {
   rpm: number;
   gear: number;
   gearCount: number;
+  /** CVT pulley ratio (before the final drive); 0 without a CVT. */
+  cvtRatio: number;
   shifting: boolean;
   boostBar: number;
   throttle: number;
@@ -81,6 +83,7 @@ function snapshotOf(loop: LiveDriveLoop): DriveSnapshot {
     rpm: s.engineRpm,
     gear: s.gear,
     gearCount: sim.gearCount,
+    cvtRatio: loop.vehicle.transmission.cvt ? s.cvtRatio : 0,
     shifting: s.shift !== null,
     boostBar: sim.boostBar,
     throttle: loop.applied.throttle,

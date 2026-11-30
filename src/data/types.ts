@@ -89,6 +89,12 @@ export interface HybridSpec {
   description: string;
   inputMotor?: HybridMotorSpec;
   axleMotors?: readonly (HybridMotorSpec & { axle: 'front' | 'rear'; reduction: number })[];
+  /**
+   * Through-the-road hybrids (axle motors): the front share of the *engine* driveline (engine plus any input
+   * motor), [min, max]. Each axle then carries its own motors plus its share of the engine within its own grip.
+   * Defaults to the drivetrain's front-share range.
+   */
+  engineFrontShare?: readonly [number, number];
   systemPowerKw: number;
   batteryPowerKw: number;
 }
@@ -268,6 +274,12 @@ export interface CvtSpec {
   partThrottleRpm: readonly [number, number];
   /** Engine speed targeted while braking (early downshifts). */
   brakingRpm: number;
+  /**
+   * false: a continuous e-CVT (planetary power split) with no driver-selectable steps and no Step Shift
+   * program. Live Drive offers no Manual mode, paddles or shift lights, paddle requests are refused, and
+   * `gearRatios` are only reference points for the gear readout and the gearing table. Default true.
+   */
+  simulatedSteps?: boolean;
 }
 
 export type DriveLayout = 'RWD' | 'FWD' | 'AWD' | '4WD';

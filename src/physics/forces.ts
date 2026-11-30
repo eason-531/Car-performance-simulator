@@ -56,3 +56,21 @@ export function splitTractionLimit(frontMax: number, rearMax: number, range: rea
   if (s >= 1) return frontMax;
   return Math.min(frontMax / s, rearMax / (1 - s));
 }
+
+/**
+ * Through-the-road hybrid traction: each axle transmits at most its own grip. The engine driveline force
+ * `engine` is split with a front share chosen within `range`; `front` and `rear` are the axle motors' forces.
+ * Returns the most force the two axles can transmit together (a saturated axle's surplus is lost: traction
+ * control trims that axle). Piecewise linear in the split, so the best split is at a bound or a breakpoint.
+ * A negative `engine` (drag during a shift's torque cut) is carried the same way.
+ */
+export function axleTractionForce(engine: number, front: number, rear: number, frontMax: number, rearMax: number, range: readonly [number, number]): number {
+  const e = engine;
+  const at = (s: number) => Math.min(e * s + front, frontMax) + Math.min(e * (1 - s) + rear, rearMax);
+  const clampS = (s: number) => Math.min(range[1], Math.max(range[0], s));
+  let best = Math.max(at(range[0]), at(range[1]));
+  if (e !== 0) {
+    best = Math.max(best, at(clampS((frontMax - front) / e)), at(clampS(1 - (rearMax - rear) / e)));
+  }
+  return best;
+}

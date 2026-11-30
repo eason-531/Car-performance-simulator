@@ -1,9 +1,9 @@
 import { buildSpec, square } from '../build';
 import type { CatalogEntry } from '../types';
 
-/** Fitted to the aggregator-listed test (timing unconfirmed; rollout basis used). */
-const GRIP = 0.9;
-const EFF = 0.82;
+/** Fitted to the aggregator-listed test (timing unconfirmed; rollout basis used), with per-axle hybrid traction; grip capped at ×1.15. */
+const GRIP = 1.15;
+const EFF = 0.84;
 
 
 /** Roster #35: 2020 Volvo V60 T8 Polestar Engineered (US). */
@@ -109,7 +109,7 @@ export const entry: CatalogEntry = {
     tires: { sizes: [square('r19', '235/40 R19', 235, 40, 19, 'Assumed Polestar Engineered fitment')], compound: 'uhp', gripScale: GRIP },
     speedLimiterKmh: 180,
     factory: {},
-    hybrid: { description: 'Crank-mounted starter-generator on the engine plus an electric rear axle (ERAD)', inputMotor: { peakPowerKw: 34, peakTorqueNm: 150, maxRpm: 6600 }, axleMotors: [{ axle: 'rear', peakPowerKw: 65, peakTorqueNm: 240, maxRpm: 12000, reduction: 9.2 }], systemPowerKw: 309, batteryPowerKw: 70 },
+    hybrid: { description: 'Crank-mounted starter-generator on the engine plus an electric rear axle (ERAD)', engineFrontShare: [1, 1], inputMotor: { peakPowerKw: 34, peakTorqueNm: 150, maxRpm: 6600 }, axleMotors: [{ axle: 'rear', peakPowerKw: 65, peakTorqueNm: 240, maxRpm: 12000, reduction: 9.2 }], systemPowerKw: 309, batteryPowerKw: 70 },
     provenance: [
       { parameter: 'System output', value: '415 hp (309 kW), 494 lb-ft combined', status: 'reported', source: 'Combined rating as transcribed in this entry (0-60specs)' },
       { parameter: 'Peak power', value: 'Engine 328 hp @ 6,000 rpm (system rating in the row above)', status: 'estimated', source: 'Recalled published figure; not verified from a reachable source (bounded estimate)' },
@@ -121,8 +121,8 @@ export const entry: CatalogEntry = {
       { parameter: 'Tire size', value: '235/40 R19', status: 'estimated', source: 'Recalled published figure; not verified from a reachable source (bounded estimate)' },
       { parameter: 'Dimensions', value: '4,761 × 1,850 × 1,432 mm, WB 2,872 mm', status: 'estimated', source: 'Recalled published figure; not verified from a reachable source (bounded estimate)' },
       { parameter: 'Speed limiter', value: '180 km/h (112 mph)', status: 'estimated', source: 'Volvo limits its MY2020+ cars to 180 km/h (recalled; not re-read)' },
-      { parameter: 'Tire grip calibration', value: `×${GRIP}`, status: 'estimated', source: 'Fitted to the aggregator-listed 0–60 mph 4.4 s (publication and timing unconfirmed; rollout basis): sim 4.37 s' },
-      { parameter: 'Drivetrain efficiency', value: `${Math.round(EFF * 1000) / 10} %`, status: 'estimated', source: 'Fitted to the aggregator-listed ¼ mile 12.9 s @ 107 mph: sim 12.88 s @ 106.8 mph (rollout)' },
+      { parameter: 'Tire grip calibration', value: `×${GRIP}`, status: 'estimated', source: 'Fitted to the aggregator-listed 0–60 mph 4.4 s (publication and timing unconfirmed; rollout basis) with per-axle traction (engine on the front axle\'s grip, ERAD on the rear\'s), capped at ×1.15 (the highest grip calibration in the catalog; an exact fit needs ×1.22): sim 4.47 s (+0.07 s). Was ×0.9 under a pooled-grip model' },
+      { parameter: 'Drivetrain efficiency', value: `${Math.round(EFF * 1000) / 10} %`, status: 'estimated', source: 'Fitted to the aggregator-listed ¼ mile 12.9 s @ 107 mph: sim 12.93 s @ 107.4 mph (rollout)' },
     ],
   }),
 };

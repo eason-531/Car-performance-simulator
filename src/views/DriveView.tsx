@@ -19,17 +19,23 @@ import { fmt, fmtSeconds } from '../lib/format';
 import { speedDial } from '../lib/speedDial';
 import { computeDyno, topSpeedKmh } from '../physics/dyno';
 import { electricGearCount } from '../physics/electric';
+import { isContinuousCvt } from '../physics/gearbox';
 import { kwToPs } from '../physics/units';
 import { useApp } from '../state/AppState';
 import { describeTuning } from '../tuning/tuning';
 
 const BOOST_MIN = -1;
+/** Paddle or mode request on a continuous e-CVT. */
+const NO_STEPS = 'Continuous e-CVT: no gears to select';
+const POWER_SPLIT_NOTE = 'Power-split e-CVT approximated by the simulator\'s continuous CVT model with the motors on their axles; MG1, the battery\'s charge state and the manufacturer deployment strategy are not modelled.';
 
 export function DriveView() {
   const app = useApp();
   const spec = app.activeVehicle;
   const vehicle = app.simVehicle(spec.id);
-  const mode = app.settings.shiftMode;
+  // A continuous e-CVT (power split) has no steps: always the automatic ratio control, no Manual mode.
+  const continuous = isContinuousCvt(vehicle.transmission);
+  const mode = continuous ? 'auto' : app.settings.shiftMode;
   // Simulated stepped gearbox on an electric car (e.g. N e-Shift): off by
   // default, switched on per car here, and reset when the car changes.
   const vs = vehicle.electric?.virtualShift ?? null;
@@ -81,13 +87,17 @@ export function DriveView() {
 
   const doShift = useCallback(
     (dir: 1 | -1) => {
+      if (continuous) {
+        showFlash(NO_STEPS);
+        return;
+      }
       if (mode !== 'manual') {
         app.setShiftMode('manual');
       }
       const r = shift(dir);
       if (!r.ok && r.reason) showFlash(r.reason);
     },
-    [mode, app, shift, showFlash],
+    [continuous, mode, app, shift, showFlash],
   );
 
   // Driving input from the keyboard, controllers and wheels, through the remappable named actions (Controls page).
@@ -101,8 +111,10 @@ export function DriveView() {
     (a: DigitalAction) => {
       if (a === 'shiftUp') doShift(1);
       else if (a === 'shiftDown') doShift(-1);
-      else if (a === 'shiftMode') app.setShiftMode(mode === 'auto' ? 'manual' : 'auto');
-      else if (a === 'reset') reset();
+      else if (a === 'shiftMode') {
+        if (continuous) showFlash(NO_STEPS);
+        else app.setShiftMode(mode === 'auto' ? 'manual' : 'auto');
+      } else if (a === 'reset') reset();
       else if (a === 'autoDrive') toggleAuto();
       else if (a === 'laneLeft') lane(-1);
       else if (a === 'laneRight') lane(1);
@@ -113,7 +125,7 @@ export function DriveView() {
       else if (a === 'cruiseDown') cruiseAction('down');
       else if (a === 'boost') pressBoost();
     },
-    [doShift, app, mode, reset, toggleAuto, lane, cruiseAction, pressBoost],
+    [doShift, continuous, showFlash, app, mode, reset, toggleAuto, lane, cruiseAction, pressBoost],
   );
   const performRef = useRef(perform);
   useEffect(() => {
@@ -192,6 +204,8 @@ export function DriveView() {
   // shift controls on a single-speed drive.
   const ev = vehicle.electric;
   const singleSpeed = !!ev && electricGearCount(ev) === 1 && !virtual;
+  // No driver-selectable gears: no Auto/Manual switch, shift lights or paddles.
+  const noSteps = singleSpeed || continuous;
   const powerMax = ev ? Math.ceil(((ev.boost?.systemPowerW ?? ev.systemPowerW) / 1000) / 100) * 100 : 0;
   const boostSpec = spec.electric?.boost;
   const boostButton = ev?.boost?.trigger === 'driver' && boostSpec ? boostSpec.label : null;
@@ -275,7 +289,7 @@ export function DriveView() {
               />
             </div>
           )}
-          {!singleSpeed && (
+          {!noSteps && (
             <Segmented
               ariaLabel="Gear-shift mode"
               value={mode}
@@ -315,7 +329,7 @@ export function DriveView() {
         </div>
 
         <div className="drive__gauge drive__gauge--main">
-          {!singleSpeed && <ShiftLights rpm={s.rpm} shiftRpm={shiftRpm} />}
+          {!noSteps && <ShiftLights rpm={s.rpm} shiftRpm={shiftRpm} />}
           <ArcGauge
             value={s.rpm / 1000}
             min={0}
@@ -329,8 +343,9 @@ export function DriveView() {
             ariaValueText={`${Math.round(s.rpm)} rpm`}
           >
             <div className="readout readout--gear">
-              <span className="readout__mode">{ev && !virtual ? 'EV' : mode === 'auto' ? 'D' : 'M'}</span>
-              <span className={`readout__gear ${s.shifting ? 'is-shifting' : ''}`}>{s.gear}</span>
+              <span className="readout__mode">{ev && !virtual ? 'EV' : continuous ? 'e-CVT' : mode === 'auto' ? 'D' : 'M'}</span>
+              {/* A continuous e-CVT has no step to show: the selector position instead. */}
+              <span className={`readout__gear ${s.shifting ? 'is-shifting' : ''}`}>{continuous ? 'D' : s.gear}</span>
               <span className="readout__rpm">{fmt(Math.round(s.rpm / 10) * 10)} rpm</span>
             </div>
           </ArcGauge>
@@ -432,17 +447,27 @@ export function DriveView() {
 
         <div className="drive__center">
           <div className="paddles">
-            {!singleSpeed && <Paddle direction={-1} onShift={doShift} label="Shift down" title="Shift down (Q or ←)" />}
+            {!noSteps && <Paddle direction={-1} onShift={doShift} label="Shift down" title="Shift down (Q or ←)" />}
             {singleSpeed && boostControl && <span aria-hidden="true" />}
             <div className="paddles__gear">
-              <span className="paddles__gear-label">{singleSpeed ? 'Single-speed' : mode === 'auto' ? 'Automatic' : 'Manual'}</span>
+              <span className="paddles__gear-label">{singleSpeed ? 'Single-speed' : continuous ? 'Continuous e-CVT' : mode === 'auto' ? 'Automatic' : 'Manual'}</span>
               <span className="paddles__tune" title="Change in Tuning">{describeTuning(spec, app.tuningFor(spec.id))}</span>
-              <span className="paddles__gear-value">
-                {s.gear}
-                <small>/{s.gearCount}</small>
-              </span>
+              {continuous ? (
+                <>
+                  <span className="paddles__gear-value" aria-label={`CVT ratio ${s.cvtRatio.toFixed(2)} to 1`}>
+                    {s.cvtRatio.toFixed(2)}
+                    <small>:1</small>
+                  </span>
+                  <span className="paddles__tune" title={POWER_SPLIT_NOTE}>Power split ≈ CVT model</span>
+                </>
+              ) : (
+                <span className="paddles__gear-value">
+                  {s.gear}
+                  <small>/{s.gearCount}</small>
+                </span>
+              )}
             </div>
-            {!singleSpeed && <Paddle direction={1} onShift={doShift} label="Shift up" title="Shift up (E or →)" />}
+            {!noSteps && <Paddle direction={1} onShift={doShift} label="Shift up" title="Shift up (E or →)" />}
             {/* Single-speed drive: the boost button takes the free paddle slot instead of a row of its own. */}
             {singleSpeed && boostControl}
           </div>
