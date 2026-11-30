@@ -133,4 +133,3 @@ describe('Heavy traffic keeps flowing with Auto Drive off', () => {
     }
   }, 120_000);
 });
-

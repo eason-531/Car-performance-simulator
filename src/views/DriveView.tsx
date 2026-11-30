@@ -13,7 +13,7 @@ import { Badge, Button, Segmented, Toggle } from '../components/ui';
 import { useDriveFit } from '../hooks/useDriveFit';
 import type { DigitalAction } from '../input/actions';
 import { InputRouter, readPads } from '../input/gamepad';
-import { useDriveSimulation } from '../hooks/useDriveSimulation';
+import { useDriveSimulation, type LateRefusal } from '../hooks/useDriveSimulation';
 import { STATUS, seriesColor } from '../lib/colors';
 import { fmt, fmtSeconds } from '../lib/format';
 import { speedDial } from '../lib/speedDial';
@@ -46,7 +46,10 @@ export function DriveView() {
     setVirtualFor(null);
   }
   const virtual = !!vs && virtualFor === spec.id;
-  const { snapshot: s, setPedal, releaseInputs, shift, boost, reset, runSamples, toggleAutoDrive, setTraffic, setSeed, setRoad, changeLane, cruise } = useDriveSimulation(vehicle, mode, virtual);
+  // A command made while the simulation was still catching up runs at its logical time; a refusal then shows here.
+  const lateRef = useRef<(r: LateRefusal) => void>(() => {});
+  const onLate = useCallback((r: LateRefusal) => lateRef.current(r), []);
+  const { snapshot: s, setPedal, releaseInputs, shift, boost, reset, runSamples, toggleAutoDrive, setTraffic, setSeed, setRoad, changeLane, cruise } = useDriveSimulation(vehicle, mode, virtual, onLate);
   const color = seriesColor(spec.colorSlot ?? 0);
   const rootRef = useRef<HTMLDivElement>(null);
   useDriveFit(rootRef);
@@ -61,6 +64,12 @@ export function DriveView() {
   useEffect(() => () => {
     if (flashTimer.current) clearTimeout(flashTimer.current);
   }, []);
+  useEffect(() => {
+    lateRef.current = (r) => {
+      if (r.action === 'autoDrive') showFlash('Release the brake to start Auto Drive');
+      else if (r.message) showFlash(r.message);
+    };
+  });
 
   const toggleAuto = useCallback(() => {
     if (toggleAutoDrive() === 'refused') showFlash('Release the brake to start Auto Drive');
@@ -137,6 +146,7 @@ export function DriveView() {
       const el = e.target as HTMLElement | null;
       return !!el && (el.tagName === 'INPUT' || el.tagName === 'SELECT' || el.tagName === 'TEXTAREA');
     };
+    let last = { throttle: 0, brake: 0 };
     const syncKeyPedals = () => {
       const p = router.keyPedals();
       setPedal('key', 'throttle', p.throttle);
@@ -159,13 +169,12 @@ export function DriveView() {
     const blur = () => {
       router.release();
       releaseInputs();
+      last = { throttle: 0, brake: 0 };
     };
-    const visibility = () => {
-      if (document.visibilityState === 'hidden') blur();
-    };
+    // Hidden and shown again: anything still held needs a fresh press either way.
+    const visibility = () => blur();
     // Controllers and wheels: read once per frame while the page is shown (the browser only reports them then).
     let raf = 0;
-    let last = { throttle: 0, brake: 0 };
     const pollPads = () => {
       raf = requestAnimationFrame(pollPads);
       if (document.visibilityState === 'hidden') return;

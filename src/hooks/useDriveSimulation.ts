@@ -13,6 +13,7 @@ import {
 import { defaultRoad, type RoadSettings, type TrafficMode } from '../assist/road';
 import { FIXED_DT } from '../physics/constants';
 import type { LiveTimerView } from '../physics/liveTimer';
+import { DriveScheduler } from './driveScheduler';
 import { SimClock } from './simClock';
 import type { TraceSample } from '../physics/runners';
 import type { ShiftRequestResult } from '../physics/simulator';
@@ -78,6 +79,15 @@ export const MAX_CATCH_UP_S = 30 * 60;
 /** Touch / on-screen pedals, keys, and controllers or wheels (analog). */
 export type InputSource = 'pointer' | 'key' | 'pad';
 
+/**
+ * A command issued while the simulation was still catching up runs later, at its logical time; if it is
+ * refused then, this reports it (the immediate return value was provisional).
+ */
+export interface LateRefusal {
+  action: 'autoDrive' | 'shift' | 'boost' | 'lane' | 'cruise' | 'traffic';
+  message?: string;
+}
+
 function snapshotOf(loop: LiveDriveLoop): DriveSnapshot {
   const sim = loop.sim;
   const s = sim.state;
@@ -131,7 +141,7 @@ function snapshotOf(loop: LiveDriveLoop): DriveSnapshot {
  * simulator, the live timer and traffic. Rendering reads the latest state on
  * each frame.
  */
-export function useDriveSimulation(vehicle: SimVehicle, shiftMode: ShiftMode, virtualShift = false) {
+export function useDriveSimulation(vehicle: SimVehicle, shiftMode: ShiftMode, virtualShift = false, onLateRefusal?: (r: LateRefusal) => void) {
   const loopRef = useRef<LiveDriveLoop | null>(null);
   const targets = useRef({ pointer: { throttle: 0, brake: 0 }, key: { throttle: 0, brake: 0 }, pad: { throttle: 0, brake: 0 } });
 
@@ -140,8 +150,19 @@ export function useDriveSimulation(vehicle: SimVehicle, shiftMode: ShiftMode, vi
     return { throttle: Math.max(t.pointer.throttle, t.key.throttle, t.pad.throttle), brake: Math.max(t.pointer.brake, t.key.brake, t.pad.brake) };
   };
 
+  const clockRef = useRef<SimClock | null>(null);
+  if (clockRef.current === null) clockRef.current = new SimClock({ stepS: FIXED_DT, maxOwedS: MAX_CATCH_UP_S });
+  const schedulerRef = useRef<DriveScheduler | null>(null);
+  if (schedulerRef.current === null) schedulerRef.current = new DriveScheduler(clockRef.current, (input) => loopRef.current!.step(input), FIXED_DT, (input) => loopRef.current!.setDriverInput(input));
+  const lateRef = useRef(onLateRefusal);
+  useEffect(() => {
+    lateRef.current = onLateRefusal;
+  });
+
   if (loopRef.current === null || loopRef.current.vehicle !== vehicle) {
     const prev = loopRef.current;
+    // A new session is a new timeline: wall time owed to the old car is not replayed into the new one.
+    if (prev) schedulerRef.current.restart(performance.now(), driverTargets());
     // A new car (or tuning) starts a new session: Auto Drive and cruise are off, the set speed is cleared.
     const setting = prev ? prev.trafficSetting : { mode: 'off' as const, seed: DEFAULT_TRAFFIC_SEED, road: defaultRoad() };
     // The new session starts from the pedals the driver is holding now, so a brake held across the change
@@ -169,11 +190,9 @@ export function useDriveSimulation(vehicle: SimVehicle, shiftMode: ShiftMode, vi
   const [snapshot, setSnapshot] = useState<DriveSnapshot>(() => snapshotOf(loop));
   const refresh = useCallback(() => setSnapshot(snapshotOf(loopRef.current!)), []);
 
-  const clockRef = useRef<SimClock | null>(null);
-  if (clockRef.current === null) clockRef.current = new SimClock({ stepS: FIXED_DT, maxOwedS: MAX_CATCH_UP_S });
-
   useEffect(() => {
     const clock = clockRef.current!;
+    const scheduler = schedulerRef.current!;
     const now = () => performance.now();
     let disposed = false;
     let raf = 0;
@@ -183,11 +202,8 @@ export function useDriveSimulation(vehicle: SimVehicle, shiftMode: ShiftMode, vi
     // Advance the simulation by the wall time owed, within a budget; keep going in a follow-up task if needed.
     const work = (budgetMs: number) => {
       if (disposed) return;
-      clock.accrue(now());
-      const current = loopRef.current!;
-      const t = targets.current;
-      const driver = { throttle: Math.max(t.pointer.throttle, t.key.throttle, t.pad.throttle), brake: Math.max(t.pointer.brake, t.key.brake, t.pad.brake) };
-      const { more } = clock.drain(() => current.step(driver), budgetMs, now);
+      // Each step reads the pedals in effect at its own logical time (see DriveScheduler).
+      const { more } = scheduler.work(now, budgetMs);
       if (more && !continuing) {
         continuing = true;
         if (channel) channel.port2.postMessage(0);
@@ -237,9 +253,12 @@ export function useDriveSimulation(vehicle: SimVehicle, shiftMode: ShiftMode, vi
       const v = Math.min(1, Math.max(0, value));
       targets.current[source][pedal] = v;
       const t = targets.current;
-      loopRef.current!.setDriverInput({ throttle: Math.max(t.pointer.throttle, t.key.throttle, t.pad.throttle), brake: Math.max(t.pointer.brake, t.key.brake, t.pad.brake) });
+      const driver = { throttle: Math.max(t.pointer.throttle, t.key.throttle, t.pad.throttle), brake: Math.max(t.pointer.brake, t.key.brake, t.pad.brake) };
+      schedulerRef.current!.input(performance.now(), driver);
+      loopRef.current!.setDriverInput(driver);
       // The brake cancels Auto Drive and cruise the moment it is touched, even for a tap shorter than a frame.
-      if (pedal === 'brake' && v > BRAKE_CANCEL && loopRef.current!.automated) {
+      // While a backlog is still being caught up, the press belongs after it: the step at its logical time cancels.
+      if (pedal === 'brake' && v > BRAKE_CANCEL && loopRef.current!.automated && !schedulerRef.current!.backlogged) {
         loopRef.current!.disengage('brake');
         refresh();
       }
@@ -256,80 +275,97 @@ export function useDriveSimulation(vehicle: SimVehicle, shiftMode: ShiftMode, vi
   const releaseInputs = useCallback(() => {
     const t = targets.current;
     t.pointer.throttle = t.pointer.brake = t.key.throttle = t.key.brake = t.pad.throttle = t.pad.brake = 0;
+    schedulerRef.current!.input(performance.now(), { throttle: 0, brake: 0 });
     loopRef.current!.setDriverInput({ throttle: 0, brake: 0 });
     refresh();
   }, [refresh]);
 
-  /** Paddle request. Paddles always select manual (the view switches its mode too), so it applies before the next step. */
-  const shift = useCallback((direction: 1 | -1): ShiftRequestResult => {
-    const sim = loopRef.current!.sim;
-    sim.shiftMode = 'manual';
-    return sim.requestShift(direction);
-  }, []);
-  /** Boost button (e.g. N Grin Boost). */
-  const boost = useCallback((): ShiftRequestResult => {
-    const r = loopRef.current!.sim.requestBoost();
+  /**
+   * Run a command at its logical time (now). With no backlog it runs at once and its result is returned;
+   * while the simulation is still catching up it is queued, the provisional result is returned, and a
+   * refusal when it does run is reported through `onLateRefusal`.
+   */
+  const timed = useCallback(<R,>(run: () => R, provisional: R, refusal: (r: R) => LateRefusal | null): R => {
+    let immediate = true;
+    let result = provisional;
+    schedulerRef.current!.command(performance.now(), () => {
+      const r = run();
+      if (immediate) result = r;
+      else {
+        const late = refusal(r);
+        if (late) lateRef.current?.(late);
+      }
+    }, () => performance.now());
+    immediate = false;
     refresh();
-    return r;
+    return result;
   }, [refresh]);
 
+  /** Paddle request. Paddles always select manual (the view switches its mode too), so it applies before the next step. */
+  const shift = useCallback((direction: 1 | -1): ShiftRequestResult =>
+    timed(() => {
+      const sim = loopRef.current!.sim;
+      sim.shiftMode = 'manual';
+      return sim.requestShift(direction);
+    }, { ok: true }, (r) => (r.ok ? null : { action: 'shift', message: r.reason })), [timed]);
+  /** Boost button (e.g. N Grin Boost). */
+  const boost = useCallback((): ShiftRequestResult =>
+    timed(() => loopRef.current!.sim.requestBoost(), { ok: true }, (r) => (r.ok ? null : { action: 'boost', message: r.reason })), [timed]);
+
+  /** Reset starts a new timeline: the backlog and anything queued for it are dropped. */
   const reset = useCallback(() => {
+    schedulerRef.current!.restart(performance.now(), driverTargets());
     loopRef.current!.reset();
     refresh();
   }, [refresh]);
 
   /** Switch Auto Drive on or off. Returns false if it could not be switched on (driver braking). */
   const setAutoDrive = useCallback(
-    (on: boolean, reason: DisengageReason = 'switch'): boolean => {
-      const l = loopRef.current!;
-      let ok = true;
-      if (on) ok = l.engage();
-      else if (l.autoDriveEngaged || reason !== 'switch') l.disengage(reason);
-      refresh();
-      return ok;
-    },
-    [refresh],
+    (on: boolean, reason: DisengageReason = 'switch'): boolean =>
+      timed(() => {
+        const l = loopRef.current!;
+        let ok = true;
+        if (on) ok = l.engage();
+        else if (l.autoDriveEngaged || reason !== 'switch') l.disengage(reason);
+        return ok;
+      }, true, (ok) => (ok ? null : { action: 'autoDrive' })),
+    [timed],
   );
 
   /**
    * Toggle Auto Drive. Switching it on with traffic off also starts sparse
    * traffic, so there is something to follow. Returns the new state, or
-   * 'refused' while the driver is braking.
+   * 'refused' while the driver is braking ('queued' while catching up).
    */
-  const toggleAutoDrive = useCallback((): 'on' | 'off' | 'refused' => {
-    const l = loopRef.current!;
-    let result: 'on' | 'off' | 'refused';
-    if (l.autoDriveEngaged) {
-      l.disengage('switch');
-      result = 'off';
-    } else if (l.engage()) {
-      if (l.trafficSetting.mode === 'off') l.setTraffic('sparse');
-      result = 'on';
-    } else {
-      result = 'refused';
-    }
-    refresh();
-    return result;
-  }, [refresh]);
+  const toggleAutoDrive = useCallback((): 'on' | 'off' | 'refused' | 'queued' =>
+    timed((): 'on' | 'off' | 'refused' | 'queued' => {
+      const l = loopRef.current!;
+      if (l.autoDriveEngaged) {
+        l.disengage('switch');
+        return 'off';
+      }
+      if (l.engage()) {
+        if (l.trafficSetting.mode === 'off') l.setTraffic('sparse');
+        return 'on';
+      }
+      return 'refused';
+    }, 'queued', (r) => (r === 'refused' ? { action: 'autoDrive' } : null)), [timed]);
 
   const command = useCallback(
-    (run: (l: LiveDriveLoop) => CommandResult | void): CommandResult => {
-      const r = run(loopRef.current!) ?? { ok: true };
-      refresh();
-      return r;
-    },
-    [refresh],
+    (run: (l: LiveDriveLoop) => CommandResult | void, action: LateRefusal['action'] = 'traffic'): CommandResult =>
+      timed(() => run(loopRef.current!) ?? { ok: true }, { ok: true }, (r) => (r.ok ? null : { action, message: r.message })),
+    [timed],
   );
 
   const setTraffic = useCallback((mode: TrafficMode, seed?: number) => command((l) => l.setTraffic(mode, seed)), [command]);
   const setSeed = useCallback((seed: number) => command((l) => l.setSeed(seed)), [command]);
   const setRoad = useCallback((road: RoadSettings) => command((l) => l.setRoad(road)), [command]);
-  const changeLane = useCallback((direction: -1 | 1) => command((l) => l.requestLaneChange(direction)), [command]);
+  const changeLane = useCallback((direction: -1 | 1) => command((l) => l.requestLaneChange(direction), 'lane'), [command]);
   const cruise = useCallback(
     (action: 'set' | 'up' | 'down' | 'cancel' | 'resume') =>
       command((l) =>
         action === 'set' ? l.cruiseSet() : action === 'up' ? l.cruiseAdjust(1) : action === 'down' ? l.cruiseAdjust(-1) : action === 'cancel' ? l.cruiseCancel() : l.cruiseResume(),
-      ),
+      'cruise'),
     [command],
   );
 
