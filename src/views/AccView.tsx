@@ -61,9 +61,10 @@ export function AccView() {
   const range = mode === 'time' ? CUSTOM_TIME_RANGE_S : CUSTOM_DISTANCE_RANGE_M;
   const stepSize = mode === 'time' ? CUSTOM_TIME_STEP_S : CUSTOM_DISTANCE_STEP_M;
   const unit = mode === 'time' ? 's' : 'm';
-  const parsed = Number(text.replace(',', '.'));
+  // Empty, whitespace-only or non-numeric text is not a number (Number('') would be 0 and clamp to the minimum).
+  const parsed = text.trim() === '' ? NaN : Number(text.trim().replace(',', '.'));
   const normalised = mode === 'time' ? normaliseTime(parsed) : normaliseDistance(parsed);
-  const invalid = text.trim() === '' || normalised === null;
+  const invalid = normalised === null;
   const clamped = !invalid && normalised !== parsed;
 
   const counts = useMemo(() => {
@@ -76,7 +77,8 @@ export function AccView() {
 
   /** The custom gap as it would be saved with the number in the field. */
   const candidate = (): CustomGap | null => {
-    if (normalised === null) return null;
+    // Invalid text never replaces the saved (and possibly active) gap.
+    if (invalid || normalised === null) return null;
     return mode === 'time' ? { ...saved, mode, timeS: normalised } : { ...saved, mode, distanceM: normalised };
   };
   const commit = (select: boolean) => {
@@ -88,7 +90,7 @@ export function AccView() {
     app.setAccGap({ choice: select ? 'custom' : settings.choice, custom: c });
   };
   const step = (dir: 1 | -1) => {
-    const base = normalised ?? value;
+    const base = invalid || normalised === null ? value : normalised;
     const next = mode === 'time' ? normaliseTime(base + dir * stepSize) : normaliseDistance(base + dir * stepSize);
     if (next === null) return;
     setDraft({ mode, text: mode === 'time' ? next.toFixed(1) : String(next) });
@@ -186,7 +188,11 @@ export function AccView() {
                 value={text}
                 aria-invalid={invalid}
                 onChange={(e) => setDraft({ mode, text: e.target.value })}
-                onBlur={() => commit(false)}
+                onBlur={() => {
+                  // Leaving the field with no valid number shows the saved value again (nothing is saved).
+                  if (invalid) setDraft(null);
+                  else commit(false);
+                }}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter') commit(false);
                 }}

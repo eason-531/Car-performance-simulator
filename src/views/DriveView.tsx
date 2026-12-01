@@ -320,6 +320,7 @@ export function DriveView() {
       policy: `${policyText(auto.gap.policy)}${gap.bars ? ` · ${gap.label}` : gap.choice === 'custom' ? ' · custom' : ' · default'}`,
       following: auto.engaged && !!lead,
       trafficOn: s.traffic.mode !== 'off',
+      distanceM: s.distanceM,
     },
     telemetry: [
       { label: ev ? (virtual ? 'Power' : 'Motor') : 'Boost', value: ev ? (virtual ? powerText : rpmText) : boostText },

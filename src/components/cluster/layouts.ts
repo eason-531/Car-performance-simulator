@@ -90,8 +90,8 @@ const dial = (cx: number, cy: number, r: number, big: boolean, o: Partial<ScaleG
   ...o,
 });
 
-const bar = (corners: [number, number][], side: number, o: Partial<ScaleGeo> = {}): ScaleGeo => ({
-  pts: poly(corners),
+const bar = (corners: [number, number][], side: number, o: Partial<ScaleGeo> = {}, radius = 0): ScaleGeo => ({
+  pts: poly(corners, radius),
   side,
   track: 10,
   value: 14,
@@ -137,7 +137,13 @@ const twin: LayoutGeo = {
   screen: { x: 500, y: 190, w: 212, h: 262, opacity: 1, r: 26 },
 };
 
-/** 1 · Wide angular layout: mirrored wing scales, central digital speed. */
+/**
+ * 1 · Wide angular layout: mirrored wing scales, central digital speed. The
+ * wings turn upwards through a rounded bend (radius WING_BEND): with a sharp
+ * corner every tick label near it sat inside the corner, and the labels either
+ * side of the bend (160/200 km/h, 3/4 ×1000 rpm) converged on one spot.
+ */
+const WING_BEND = 160;
 const wing: LayoutGeo = {
   speed: bar(
     [
@@ -146,6 +152,8 @@ const wing: LayoutGeo = {
       [56, 86],
     ],
     1,
+    {},
+    WING_BEND,
   ),
   drive: bar(
     [
@@ -154,6 +162,8 @@ const wing: LayoutGeo = {
       [944, 86],
     ],
     -1,
+    {},
+    WING_BEND,
   ),
   aux: collapsed(500, 320, 30),
   text: {
@@ -257,7 +267,8 @@ const acc: LayoutGeo = {
     aux: hidden(150, 280, 12),
     assist: S(850, 162, 16),
     setLabel: S(850, 40, 13),
-    set: S(850, 100, 56),
+    // Set speed: clearly smaller than the actual speed (66) so the actual speed stays primary; green while active.
+    set: S(850, 96, 44),
     lead: S(850, 324, 17),
     target: S(850, 348, 14),
   },

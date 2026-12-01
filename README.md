@@ -29,7 +29,16 @@ APIs) and is designed for iPad Safari.
   boost and launch control) and the assist status in view. Swipe the cluster
   sideways to switch (or use the small ‹ · · · · › buttons under it, also with
   the keyboard); the cluster transforms from one layout into the next while
-  the readings stay live, and the choice is remembered. The Hyundai Ioniq 5 N
+  the readings stay live, and the choice is remembered. On every layout, and
+  mid-transition, a needle or bar marker and its value fill show the same
+  value and meet exactly: the fill ends square on the needle's line (no
+  rounded end running past it), and needles turn smoothly with the value. The
+  angular layout's scales turn through rounded bends so the labels either side
+  stay apart. The adaptive-cruise layout draws the road ahead in perspective on
+  a canvas each frame, from the same simulated cars as the road strip: each
+  car from its rear to its front bumper in its lane, the lead highlighted by
+  identity, distant cars fading out by distance, and a target beyond the
+  drawn road marked at its far end. The Hyundai Ioniq 5 N
   offers N e-Shift (a simulated 8-speed with a hard limiter and a shift jolt)
   as an explicit switch, off by default and never used by the tests.
   - Touch pedals: press higher for more pedal, and both pedals can be used at
@@ -624,6 +633,9 @@ Control with the boost link, MEDIUM or HIGH grip; at most one linked launch per 
 | `node scripts/cluster-review/motion-check.mjs` | Cluster transitions at simulated 60/120/144 Hz, jitter, dropped frames, reduced motion (after `npm run build`) |
 | `node scripts/cluster-review/viewport-check.mjs` | Cluster, paddles and touch at iPad, portrait and desktop sizes (after `npm run build`) |
 | `node scripts/cluster-review/capture.mjs` | Record the cluster and ACC captures in `docs/cluster-review/` (after `npm run build`) |
+| `node scripts/cluster-review/gauge-check.mjs` | Needle and value fill against the displayed value on each layout, held or while swiping, at simulated refresh rates (after `npm run build`; `--root` compares another build) |
+| `node scripts/cluster-review/acc-lane-check.mjs` | Adaptive-cruise lane view against the road strip and the simulated cars by id (after `npm run build`) |
+| `node scripts/cluster-review/compare-captures.mjs` | Matched captures of every layout at a steady speed, for before/after comparisons (after `npm run build`) |
 
 ## Assumptions and limitations
 

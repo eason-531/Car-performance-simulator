@@ -74,6 +74,52 @@ describe('ACC settings page (UI)', () => {
     expect(saved(store).accGap.custom.distanceM).toBe(46);
   });
 
+  it('blank, whitespace or non-numeric input never replaces the saved gap (Enter, blur, leaving the page)', () => {
+    // Active custom distance 40 m: clearing the field used to save (and apply) the 5 m minimum (Number('') is 0).
+    const active = { choice: 'custom', custom: { mode: 'distance', timeS: 1.8, distanceM: 40 } };
+    const store = createMemoryStore();
+    store.set(SETTINGS_KEY, JSON.stringify({ activeVehicleId: LEXUS, accGap: active }));
+    const view = renderAt('#/acc', store);
+    for (const text of ['', '   ', 'abc', '-']) {
+      fireEvent.change(input(), { target: { value: text } });
+      expect(input().getAttribute('aria-invalid')).toBe('true');
+      fireEvent.keyDown(input(), { key: 'Enter' });
+      expect(saved(store).accGap).toEqual(active);
+      fireEvent.blur(input());
+      expect(saved(store).accGap).toEqual(active);
+      // Leaving the field shows the saved number again.
+      expect(input().value).toBe('40');
+    }
+    // A step from an emptied field starts from the saved number, not from the minimum.
+    fireEvent.change(input(), { target: { value: '' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Increase by 1 m' }));
+    expect(saved(store).accGap.custom.distanceM).toBe(41);
+    // Navigating away with an empty field keeps the saved setting; Live Drive still follows 41 m.
+    fireEvent.change(input(), { target: { value: '' } });
+    view.unmount();
+    renderAt('#/drive', store);
+    expect(saved(store).accGap.custom.distanceM).toBe(41);
+    expect(within(document.querySelector('.drive__lower')!).getByRole('button', { name: 'Following gap: custom, 41 m' }).getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('an inactive saved custom time gap survives an emptied field, and the gap choice survives a car switch', () => {
+    const inactive = { choice: 'preset-2', custom: { mode: 'time', timeS: 2.7, distanceM: 40 } };
+    const store = createMemoryStore();
+    store.set(SETTINGS_KEY, JSON.stringify({ activeVehicleId: LEXUS, accGap: inactive }));
+    const view = renderAt('#/acc', store);
+    fireEvent.change(input(), { target: { value: ' ' } });
+    fireEvent.blur(input());
+    expect(saved(store).accGap).toEqual(inactive);
+    expect(input().value).toBe('2.7');
+    view.unmount();
+    // A different car: the same global choice and the same saved custom numbers.
+    store.set(SETTINGS_KEY, JSON.stringify({ ...saved(store), activeVehicleId: SKODA }));
+    renderAt('#/acc', store);
+    expect(saved(store).accGap).toEqual(inactive);
+    expect(choices().getByRole('radio', { name: /2 bars/ }).getAttribute('aria-checked')).toBe('true');
+    expect(input().value).toBe('2.7');
+  });
+
   it('presets and Reset: reset returns to Default and the saved custom gap stays available', () => {
     const store = createMemoryStore();
     store.set(SETTINGS_KEY, JSON.stringify({ activeVehicleId: LEXUS, accGap: { choice: 'custom', custom: { mode: 'time', timeS: 2.7, distanceM: 40 } } }));
