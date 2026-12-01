@@ -3,6 +3,9 @@
 Tested code: `77b2f61` (branch `claude/cool-goodall-g1pgbu`, from `main` `3ec9006`). Captures were recorded from a
 production build of the same source (`00a9610`; `77b2f61` only removes a trailing blank line).
 
+Follow-up (December 1 preview regressions: needle/fill agreement, angular-layout labels, adaptive-cruise lane view):
+[dashboard-fixes/README.md](dashboard-fixes/README.md).
+
 ## Device coverage
 
 | | Covered here | Not covered here |
