@@ -17,6 +17,11 @@ function renderWith(store: KeyValueStore = createMemoryStore(), settings: Record
 }
 
 const frames = (ms = 120) => act(() => new Promise<void>((r) => setTimeout(r, ms)));
+/** Waits (up to `maxMs`) until `done` holds: a transition's length is set by the spring, not by a fixed sleep. */
+async function until(done: () => boolean, maxMs = 4000) {
+  for (let t = 0; t < maxMs && !done(); t += 100) await frames(100);
+  return done();
+}
 const cluster = () => document.querySelector<HTMLElement>('.cluster')!;
 const stage = () => document.querySelector<HTMLElement>('.cluster__stage')!;
 const saved = (store: KeyValueStore) => JSON.parse(store.get(SETTINGS_KEY)!);
@@ -140,9 +145,8 @@ describe('Live Drive instrument clusters (UI)', () => {
     expect(saved(store).accGap.choice).toBe('default');
     // Off the adaptive cruise layout its gap buttons leave the tab order (once the cluster has moved).
     fireEvent.click(screen.getByRole('button', { name: 'Cluster layout 1 of 5' }));
-    await frames(1000);
-    expect(cluster().dataset.layout).toBe('0');
     const gapsel = document.querySelector('.cluster__gapsel')!;
+    expect(await until(() => cluster().dataset.layout === '0' && gapsel.getAttribute('aria-hidden') === 'true')).toBe(true);
     expect(gapsel.getAttribute('aria-hidden')).toBe('true');
     for (const b of gapsel.querySelectorAll('button, a')) expect(b.getAttribute('tabindex')).toBe('-1');
   });

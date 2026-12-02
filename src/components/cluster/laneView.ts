@@ -320,3 +320,49 @@ export function paintLane(ctx: LanePainter, s: LaneScene, playerColor: string, o
   }
   ctx.restore();
 }
+
+/** The canvas element as the renderer uses it (an object with these fields stands in for it in tests). */
+export interface LaneCanvasTarget {
+  width: number;
+  height: number;
+  readonly clientWidth: number;
+  readonly clientHeight: number;
+}
+
+/**
+ * One frame of the lane canvas: the whole backing store is cleared (always in
+ * device pixels, from the identity transform — a clear under the previous
+ * frame's drawing transform would leave part of the last picture on screen
+ * after the lane view hides), then the scene is painted in drawing units
+ * fitted and centred like the SVG's viewBox. Returns whether anything is on
+ * the canvas.
+ */
+export function renderLaneCanvas(
+  canvas: LaneCanvasTarget,
+  ctx: LanePainter & Pick<CanvasRenderingContext2D, 'setTransform' | 'clearRect'>,
+  scene: LaneScene | null,
+  color: string,
+  opacity: number,
+  dpr: number,
+  drawW: number,
+  drawH: number,
+): boolean {
+  if (scene) {
+    const cw = canvas.clientWidth;
+    const ch = canvas.clientHeight;
+    if (cw < 1 || ch < 1) return false;
+    const pw = Math.round(cw * dpr);
+    const ph = Math.round(ch * dpr);
+    if (canvas.width !== pw) canvas.width = pw;
+    if (canvas.height !== ph) canvas.height = ph;
+  }
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  if (!scene) return false;
+  const cw = canvas.clientWidth;
+  const ch = canvas.clientHeight;
+  const k = Math.min(cw / drawW, ch / drawH);
+  ctx.setTransform(dpr * k, 0, 0, dpr * k, (dpr * (cw - drawW * k)) / 2, (dpr * (ch - drawH * k)) / 2);
+  paintLane(ctx, scene, color, opacity);
+  return true;
+}

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { LeadView, TrafficCarView } from '../../../assist/liveDrive';
 import { PLAYER_LENGTH_M, laneOf } from '../../../assist/traffic';
 import { roadLayout, roadScene } from '../../roadGeometry';
-import { LANE_BEHIND_M, LANE_FADE_M, LANE_RANGE_M, laneFade, laneProjection, laneScene, paintLane, type LaneInput, type LanePainter, type Quad } from '../laneView';
+import { LANE_BEHIND_M, LANE_FADE_M, LANE_RANGE_M, laneFade, laneProjection, laneScene, paintLane, renderLaneCanvas, type LaneInput, type LanePainter, type Quad } from '../laneView';
 import { ACC_LAYOUT, LAYOUTS } from '../layouts';
 
 /**
@@ -204,5 +204,42 @@ describe('ACC lane view scene', () => {
     expect(rec.dash).toEqual([]);
     // Own lane, band, 4 bodies with their cabins.
     expect(calls.filter((c) => c === 'fill').length).toBe(1 + 1 + 4 + s.cars.filter((c) => c.roof).length);
+  });
+
+  it('leaving the lane view clears the whole canvas, whatever transform the last frame used (Codex P2)', () => {
+    // A context that tracks its transform and records each clear in device pixels.
+    const makeCtx = () => {
+      let m = [1, 0, 0, 1, 0, 0];
+      const clears: [number, number, number, number][] = [];
+      const ctx = new Proxy({} as Record<string, unknown>, {
+        get: (t, k: string) => {
+          if (k === 'setTransform') return (a: number, b: number, c: number, d: number, e: number, f: number) => (m = [a, b, c, d, e, f]);
+          if (k === 'clearRect') return (x: number, y: number, w: number, h: number) => clears.push([m[0] * x + m[4], m[3] * y + m[5], m[0] * w, m[3] * h]);
+          if (k in t) return t[k];
+          return () => {};
+        },
+        set: (t, k: string, v) => {
+          t[k] = v;
+          return true;
+        },
+      }) as unknown as Parameters<typeof renderLaneCanvas>[1];
+      return { ctx, clears };
+    };
+    const scene = laneScene(BOX, input({ cars: [car(1, 30, 1)] }));
+    for (const [cw, ch, dpr] of [
+      [336, 121, 1],
+      [336, 121, 2],
+      [775, 279, 1],
+      [722, 260, 2],
+    ] as const) {
+      const canvas = { width: 300, height: 150, clientWidth: cw, clientHeight: ch };
+      const { ctx, clears } = makeCtx();
+      expect(renderLaneCanvas(canvas, ctx, scene, '#3987e5', 1, dpr, 1000, 360)).toBe(true);
+      expect(renderLaneCanvas(canvas, ctx, null, '#3987e5', 1, dpr, 1000, 360)).toBe(false);
+      expect(canvas.width).toBe(Math.round(cw * dpr));
+      // Every clear (each painted frame and the final one) covers the whole backing store.
+      expect(clears.length).toBe(2);
+      for (const c of clears) expect(c).toEqual([0, 0, canvas.width, canvas.height]);
+    }
   });
 });

@@ -32,7 +32,11 @@ APIs) and is designed for iPad Safari.
   the readings stay live, and the choice is remembered. On every layout, and
   mid-transition, a needle or bar marker and its value fill show the same
   value and meet exactly: the fill ends square on the needle's line (no
-  rounded end running past it), and needles turn smoothly with the value. The
+  rounded end running past it), and needles turn smoothly with the value. A
+  needle never reaches its numbers (one resting on 0 km/h no longer covers the
+  "0"), and the dials, the centre display, the warning lights and long status
+  texts (set smaller, then on two lines) keep clear of each other. A change of
+  layout takes about 0.7 s. The
   angular layout's scales turn through rounded bends so the labels either side
   stay apart. The adaptive-cruise layout draws the road ahead in perspective on
   a canvas each frame, from the same simulated cars as the road strip: each
@@ -347,8 +351,10 @@ every playable car, also when you switch cars mid-drive:
   simulator's on every car for now. Factory ACC data never gates Auto Drive.
 - **Four quick presets**: 1 bar 1.0 s, 2 bars 1.5 s, 3 bars 2.0 s, 4 bars
   2.5 s (time gaps: 5 m at a stop plus that many seconds of travel).
-- **Custom** (ACC page): your own time gap, 0.6–5.0 s in 0.1 s steps (grows
-  with speed, 5 m minimum at a stop), or a fixed distance, 5–250 m in 1 m
+- **Custom** (ACC page): your own time gap, anything from 0 s to 5.0 s to the
+  hundredth of a second (the − / + buttons step 0.1 s; it grows with speed,
+  5 m minimum at a stop, so 0 s follows at 5 m at every speed, and collision
+  avoidance works the same at every setting), or a fixed distance, 5–250 m in 1 m
   steps, held at every speed including at a stop. A fixed distance also plans
   slow closings (a queue braking to a stop), since its target does not shrink
   as the car slows.
@@ -635,6 +641,7 @@ Control with the boost link, MEDIUM or HIGH grip; at most one linked launch per 
 | `node scripts/cluster-review/capture.mjs` | Record the cluster and ACC captures in `docs/cluster-review/` (after `npm run build`) |
 | `node scripts/cluster-review/gauge-check.mjs` | Needle and value fill against the displayed value on each layout, held or while swiping, at simulated refresh rates (after `npm run build`; `--root` compares another build) |
 | `node scripts/cluster-review/acc-lane-check.mjs` | Adaptive-cruise lane view against the road strip and the simulated cars by id (after `npm run build`) |
+| `node scripts/cluster-review/lane-clear-check.mjs` | The adaptive-cruise lane canvas is fully cleared when another layout is shown (pixels; phone and iPad sizes, DPR 1 and 2, reduced motion) (after `npm run build`) |
 | `node scripts/cluster-review/compare-captures.mjs` | Matched captures of every layout at a steady speed, for before/after comparisons (after `npm run build`) |
 
 ## Assumptions and limitations

@@ -11,6 +11,7 @@ import {
   SIM_DEFAULT_POLICY,
   STANDSTILL_GAP_M,
   defaultAccGap,
+  fmtGapS,
   normaliseDistance,
   normaliseTime,
   resolveGap,
@@ -79,8 +80,15 @@ describe('ACC gap settings: saved data, presets and the per-car default', () => 
       choice: 'custom',
       custom: { mode: 'time', timeS: CUSTOM_TIME_RANGE_S[1], distanceM: CUSTOM_DISTANCE_RANGE_M[0] },
     });
-    expect(normaliseTime(1.26)).toBe(1.3);
-    expect(normaliseTime(0.1)).toBe(CUSTOM_TIME_RANGE_S[0]);
+    // Any time gap from 0 s, to the hundredth (the owner asked for gaps below 0.5 s).
+    expect(CUSTOM_TIME_RANGE_S[0]).toBe(0);
+    expect(normaliseTime(1.264)).toBe(1.26);
+    expect(normaliseTime(0.1)).toBe(0.1);
+    expect(normaliseTime(0.25)).toBe(0.25);
+    expect(normaliseTime(0)).toBe(0);
+    expect(Object.is(normaliseTime(-0.4), 0)).toBe(true);
+    expect(sanitizeAccGap({ choice: 'custom', custom: { mode: 'time', timeS: 0.05, distanceM: 40 } }).custom!.timeS).toBe(0.05);
+    expect([2, 0.3, 0.25, 0, 0.05, 1.5].map(fmtGapS)).toEqual(['2.0', '0.3', '0.25', '0.0', '0.05', '1.5']);
     expect(normaliseTime(Number.NaN)).toBeNull();
     expect(normaliseDistance(42.6)).toBe(43);
     expect(normaliseDistance(999)).toBe(CUSTOM_DISTANCE_RANGE_M[1]);
@@ -211,6 +219,64 @@ function session(spec: VehicleSpec, mode: 'cut-in' | 'stuck', seed: number, gap?
   loop.engage();
   return loop;
 }
+
+describe('very short custom time gaps (0–0.5 s) run safely', () => {
+  const SHORT: GapPolicy[] = [0, 0.01, 0.25, 0.49].map((t) => ({ kind: 'time', timeGapS: t }));
+  const finite = (loop: LiveDriveLoop) => {
+    const st = loop.sim.state;
+    const view = loop.autoDriveView();
+    return [st.speed, st.distance, st.accelFiltered, st.engineRpm, loop.applied.throttle, loop.applied.brake, view.gap.targetM, view.gap.selectedM].every(Number.isFinite);
+  };
+
+  it.each(['stuck', 'cut-in'] as const)('%s traffic: 90 s of Auto Drive at 0, 0.01, 0.25 and 0.49 s without an error or a non-finite value', (mode) => {
+    for (const p of SHORT) {
+      const loop = session(lexus, mode, 3, p);
+      let minGap = Infinity;
+      for (let i = 0; i < steps(90); i++) {
+        loop.step(IDLE);
+        if (i % 50 === 0) {
+          expect(finite(loop)).toBe(true);
+          const lead = loop.trafficView().lead;
+          if (lead) minGap = Math.min(minGap, lead.gapM);
+        }
+      }
+      expect(finite(loop)).toBe(true);
+      expect(loop.automated).toBe(true);
+      // The standstill gap still holds as the floor: no planned following inside it.
+      expect(minGap).toBeGreaterThan(0);
+    }
+  }, 120_000);
+
+  it('a 0 s gap follows at the standstill distance; switching 2.0 s → 0 s → 2.0 s mid-follow blends without a jump', () => {
+    const run = drive(lexus, 140, SIM_DEFAULT_POLICY, { gapM: 120, kmh: 80 }, (t, c, _l, ego) => {
+      if (Math.abs(t - 40) < FIXED_DT / 2) c.setGapPolicy({ kind: 'time', timeGapS: 0 }, ego.speed);
+      if (Math.abs(t - 100) < FIXED_DT / 2) c.setGapPolicy(SIM_DEFAULT_POLICY, ego.speed);
+    });
+    for (const r of run) {
+      expect(Number.isFinite(r.v) && Number.isFinite(r.accel) && Number.isFinite(r.cmd.throttle) && Number.isFinite(r.cmd.brake)).toBe(true);
+      expect(r.gap!).toBeGreaterThan(0);
+    }
+    const at = (t: number) => run[Math.round(t / FIXED_DT)];
+    // Near the standstill gap at 80 km/h (still easing in after the blend).
+    expect(Math.abs(at(99).gap! - STANDSTILL_GAP_M)).toBeLessThan(2.5);
+    // Back at 2.0 s: 5 m + 2 s × 80 km/h.
+    expect(Math.abs(run[run.length - 1].gap! - targetGapM(SIM_DEFAULT_POLICY, run[run.length - 1].v))).toBeLessThan(3);
+    // No step in the requested acceleration at either switch.
+    for (const t of [40, 100]) {
+      const a = at(t - FIXED_DT).cmd.targetAccel ?? 0;
+      const b = at(t + FIXED_DT).cmd.targetAccel ?? 0;
+      expect(Math.abs(b - a)).toBeLessThan(0.05);
+    }
+  }, 60_000);
+
+  it('a 0 s gap behind a lead that brakes hard to a stop: finite throughout, stops behind it', () => {
+    const run = drive(lexus, 40, { kind: 'time', timeGapS: 0 }, { gapM: 30, kmh: 60 }, (t, _c, l) => {
+      if (t > 20) l.v = Math.max(0, l.v - 6 * FIXED_DT);
+    });
+    for (const r of run) expect(Number.isFinite(r.v) && Number.isFinite(r.cmd.brake)).toBe(true);
+    expect(run[run.length - 1].v).toBeLessThan(0.1);
+  }, 60_000);
+});
 
 describe('ACC gap settings in reproducible traffic runs', () => {
   it('Cut-in test (Lexus, seed 1): the four presets follow the same 80 km/h lead at distinct, ordered gaps', () => {

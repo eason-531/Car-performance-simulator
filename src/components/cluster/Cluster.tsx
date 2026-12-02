@@ -2,8 +2,8 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import type { LeadView, TrafficCarView } from '../../assist/liveDrive';
 import { STATUS } from '../../lib/colors';
 import { H, W, pointAt, subPath, valuePath } from './geometry';
-import { placeLabels } from './labels';
-import { LANE_RANGE_M, laneScene, paintLane, type LaneScene } from './laneView';
+import { fitText, needleLength, placeLabels } from './labels';
+import { LANE_RANGE_M, laneScene, renderLaneCanvas, type LaneScene } from './laneView';
 import { LAYOUT_COUNT, layoutAt, type Box, type LayoutGeo, type ScaleGeo, type Spot } from './layouts';
 import { beginDrag, createMotion, dragTo, goTo, jump, mod, release, sample, settle, step, type MotionState } from './motion';
 
@@ -146,8 +146,10 @@ function ScaleLive({ g, d, color }: { g: ScaleGeo; d: ScaleData; color: string }
   const ny = p.ny * g.side;
   const tx = p.x + nx * g.needleInset;
   const ty = p.y + ny * g.needleInset;
-  const bx = tx + nx * g.needleLen;
-  const by = ty + ny * g.needleLen;
+  // Never reaching the tick labels (see needleLength).
+  const len = needleLength(g, d);
+  const bx = tx + nx * len;
+  const by = ty + ny * len;
   return (
     <g opacity={g.opacity}>
       <path d={valuePath(g.pts, frac(d, d.origin ?? d.min), f)} className="cluster__value" strokeWidth={f1(g.value)} style={{ stroke: color }} />
@@ -161,10 +163,24 @@ function ScaleLive({ g, d, color }: { g: ScaleGeo; d: ScaleData; color: string }
   );
 }
 
-function T({ s, className = '', children, fill }: { s: Spot; className?: string; children: ReactNode; fill?: string }) {
+function T({ s, className = '', children, fill, em = 0.6 }: { s: Spot; className?: string; children: ReactNode; fill?: string; em?: number }) {
   if (s.opacity < 0.01) return null;
+  // Text that may be long (statuses, readouts) fits the layout's width for it: smaller, then on two lines.
+  const fit = typeof children === 'string' && s.w !== undefined ? fitText(children, s.size, s.w, em) : null;
+  const size = fit ? fit.size : s.size;
+  const style = fill ? { fill } : undefined;
+  if (fit && fit.lines.length > 1) {
+    return (
+      <text x={f1(s.x)} y={f1(s.y - 0.62 * size)} fontSize={f1(size)} opacity={s.opacity} textAnchor="middle" className={`cluster__text ${className}`} style={style}>
+        <tspan x={f1(s.x)}>{fit.lines[0]}</tspan>
+        <tspan x={f1(s.x)} dy={f1(1.18 * size)}>
+          {fit.lines[1]}
+        </tspan>
+      </text>
+    );
+  }
   return (
-    <text x={f1(s.x)} y={f1(s.y)} fontSize={f1(s.size)} opacity={s.opacity} textAnchor="middle" className={`cluster__text ${className}`} style={fill ? { fill } : undefined}>
+    <text x={f1(s.x)} y={f1(s.y)} fontSize={f1(size)} opacity={s.opacity} textAnchor="middle" className={`cluster__text ${className}`} style={style}>
       {children}
     </text>
   );
@@ -228,29 +244,10 @@ function LaneCanvas({ b, acc, color }: { b: Box; acc: ClusterData['acc']; color:
     const canvas = ref.current;
     if (!canvas) return;
     canvas.laneScene = scene;
-    if (IS_JSDOM) return;
+    if (IS_JSDOM || (!scene && !painted.current)) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
-    if (!scene) {
-      if (painted.current) ctx.clearRect(0, 0, canvas.width, canvas.height);
-      painted.current = false;
-      return;
-    }
-    const cw = canvas.clientWidth;
-    const ch = canvas.clientHeight;
-    if (cw < 1 || ch < 1) return;
-    const dpr = Math.min(3, window.devicePixelRatio || 1);
-    const pw = Math.round(cw * dpr);
-    const ph = Math.round(ch * dpr);
-    if (canvas.width !== pw) canvas.width = pw;
-    if (canvas.height !== ph) canvas.height = ph;
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.clearRect(0, 0, pw, ph);
-    // The drawing's 1000 × 360 space, fitted and centred like the SVG's viewBox.
-    const k = Math.min(cw / W, ch / H);
-    ctx.setTransform(dpr * k, 0, 0, dpr * k, (dpr * (cw - W * k)) / 2, (dpr * (ch - H * k)) / 2);
-    paintLane(ctx, scene, color, b.opacity);
-    painted.current = true;
+    painted.current = renderLaneCanvas(canvas, ctx, scene, color, b.opacity, Math.min(3, window.devicePixelRatio || 1), W, H);
   });
   return <canvas ref={ref} className="cluster__lane" aria-hidden="true" />;
 }
@@ -510,7 +507,7 @@ export function Cluster({
           <T s={t.aux} className="cluster__sub">
             {d.aux.text}
           </T>
-          <T s={t.assist} className="cluster__assist" fill={TONE[d.assist.tone]}>
+          <T s={t.assist} className="cluster__assist" fill={TONE[d.assist.tone]} em={0.68}>
             {d.assist.text}
           </T>
           <T s={t.setLabel} className="cluster__set-label">

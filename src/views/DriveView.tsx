@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { PowertrainSound, SoundButton } from '../audio/PowertrainAudio';
-import { policyText, resolveGap, type GapChoice } from '../assist/accGap';
+import { fmtGapS, policyText, resolveGap, type GapChoice } from '../assist/accGap';
 import { defaultGapFor } from '../assist/factoryAcc';
 import type { AutoDriveView, CruiseView, DisengageReason, TrafficView } from '../assist/liveDrive';
 import { Cluster, type ClusterData, type ClusterLight } from '../components/cluster/Cluster';
@@ -519,7 +519,7 @@ function trafficText(t: TrafficView): string {
 
 /** One-line status for the HUD under the road: Auto Drive or cruise state, the lead and the traffic setting. */
 function autoDriveStatus(a: AutoDriveView, c: CruiseView, t: TrafficView): { tone: 'off' | 'good' | 'warning' | 'critical'; title: string; detail: string } {
-  const gapText = a.gap.policy.kind === 'time' ? `a ${a.gap.policy.timeGapS.toFixed(1)}-second gap` : `a ${Math.round(a.gap.policy.distanceM)} m gap`;
+  const gapText = a.gap.policy.kind === 'time' ? `a ${fmtGapS(a.gap.policy.timeGapS)}-second gap` : `a ${Math.round(a.gap.policy.distanceM)} m gap`;
   const pedals = a.brake > 0.005 ? `brake ${fmt(a.brake * 100)} %` : `throttle ${fmt(a.throttle * 100)} %`;
   if (!a.engaged && c.state === 'cruise') {
     return {

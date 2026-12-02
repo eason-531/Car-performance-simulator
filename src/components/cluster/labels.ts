@@ -89,3 +89,55 @@ export function placeLabels(g: ScaleGeo, d: LabelScale): LabelPlacement[] {
   }
   return out;
 }
+
+/** Clear space kept between a needle's tip (its round cap included) and the nearest tick label, drawing units. */
+export const NEEDLE_LABEL_GAP = 3.5;
+/** A needle is never shortened below this, drawing units. */
+const MIN_NEEDLE = 10;
+
+/**
+ * Length of a scale's needle (or bar marker): the layout's length, but never
+ * long enough to reach the ring of tick labels — so a needle resting on a value
+ * (0 km/h at a standstill) or passing a number never covers it. The label's
+ * reach towards the scale is bounded by half the diagonal of the widest label's
+ * box. Where a layout hides the labels (opacity → 0) the full length returns
+ * continuously, so a reshaping scale never makes the needle jump.
+ */
+export function needleLength(g: ScaleGeo, d: LabelScale): number {
+  const majors = Math.round((d.max - d.min) / d.majorStep);
+  let chars = 1;
+  for (let i = 0; i <= majors; i++) chars = Math.max(chars, d.format(d.min + i * d.majorStep).length);
+  const reach = Math.hypot((chars * CHAR_W * g.labelSize) / 2, (LINE_H * g.labelSize) / 2);
+  const room = g.label - reach - NEEDLE_LABEL_GAP - g.needleWidth / 2 - g.needleInset;
+  const clamped = Math.min(g.needleLen, Math.max(MIN_NEEDLE, room));
+  const weight = Math.min(1, Math.max(0, g.labelOpacity / 0.15));
+  return g.needleLen + (clamped - g.needleLen) * weight;
+}
+
+/** Estimated width of a line of cluster text, drawing units (`em`: average character width as a fraction of the size). */
+export const textWidth = (text: string, size: number, em: number) => text.length * em * size;
+
+/**
+ * Fits a readout into `maxW`: unchanged when it fits; else set smaller (down to
+ * 80 % of its size); else split onto two lines at the " · " nearest the middle
+ * (each line set to fit). Status lines such as "AUTO DRIVE · accelerating ·
+ * max 120" used to run past the centre panel into the dials.
+ */
+export function fitText(text: string, size: number, maxW: number | undefined, em: number): { size: number; lines: string[] } {
+  if (maxW === undefined || textWidth(text, size, em) <= maxW) return { size, lines: [text] };
+  const shrunk = maxW / (text.length * em);
+  if (shrunk >= size * 0.8) return { size: shrunk, lines: [text] };
+  const parts = text.split(' · ');
+  if (parts.length < 2) return { size: Math.max(shrunk, size * 0.6), lines: [text] };
+  let best: string[] = [text];
+  let bestLen = Infinity;
+  for (let k = 1; k < parts.length; k++) {
+    const lines = [parts.slice(0, k).join(' · '), parts.slice(k).join(' · ')];
+    const longest = Math.max(...lines.map((l) => l.length));
+    if (longest < bestLen) {
+      bestLen = longest;
+      best = lines;
+    }
+  }
+  return { size: Math.min(size, maxW / (bestLen * em)), lines: best };
+}

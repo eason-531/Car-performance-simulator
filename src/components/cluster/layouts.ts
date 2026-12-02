@@ -37,6 +37,8 @@ export interface Spot {
   y: number;
   size: number;
   opacity: number;
+  /** Widest the text may be (drawing units): longer text is set smaller, then on two lines. */
+  w?: number;
 }
 
 export interface Box {
@@ -68,7 +70,7 @@ export interface LayoutGeo {
   screen: Box & { r: number };
 }
 
-const S = (x: number, y: number, size: number, opacity = 1): Spot => ({ x, y, size, opacity });
+const S = (x: number, y: number, size: number, opacity = 1, w?: number): Spot => (w === undefined ? { x, y, size, opacity } : { x, y, size, opacity, w });
 const hidden = (x: number, y: number, size: number): Spot => ({ x, y, size, opacity: 0 });
 
 const dial = (cx: number, cy: number, r: number, big: boolean, o: Partial<ScaleGeo> = {}): ScaleGeo => ({
@@ -111,30 +113,37 @@ const bar = (corners: [number, number][], side: number, o: Partial<ScaleGeo> = {
 
 const collapsed = (cx: number, cy: number, r: number): ScaleGeo => dial(cx, cy, r, false, { opacity: 0, labelOpacity: 0, needleOpacity: 0, needleLen: r * 0.6 });
 
-/** 0 · Two large round dials with a compact centre display. */
+/**
+ * 0 · Two large round dials with a compact centre display. Nothing overlaps:
+ * the dials keep ~10 units clear of the centre panel, the warning lights sit
+ * below the panel (not across its edge), the tick labels sit far enough in for
+ * a rim needle that never reaches them (it used to rest on the "0" at a
+ * standstill), and the status text fits the panel's width.
+ */
+const TWIN_DIAL = { label: 48, needleInset: 3, needleLen: 24 } as const;
 const twin: LayoutGeo = {
-  speed: dial(250, 190, 150, true),
-  drive: dial(750, 190, 150, true),
+  speed: dial(242, 186, 146, true, TWIN_DIAL),
+  drive: dial(758, 186, 146, true, TWIN_DIAL),
   aux: collapsed(500, 300, 34),
   text: {
-    speed: S(250, 222, 66),
-    unit: S(250, 254, 15),
-    gear: S(500, 196, 96),
-    mode: S(500, 104, 20),
-    drive: S(750, 256, 16),
-    aux: S(500, 236, 15, 0.85),
-    assist: S(500, 272, 15),
-    setLabel: hidden(500, 272, 12),
-    set: hidden(500, 272, 20),
+    speed: S(242, 214, 66),
+    unit: S(242, 246, 15),
+    gear: S(500, 192, 96),
+    mode: S(500, 102, 20),
+    drive: S(758, 238, 16, 1, 150),
+    aux: S(500, 230, 15, 0.85, 176),
+    assist: S(500, 266, 15, 1, 176),
+    setLabel: hidden(500, 266, 12),
+    set: hidden(500, 266, 20),
     lead: hidden(500, 190, 14),
     target: hidden(500, 210, 12),
   },
-  warnings: S(500, 318, 0.95),
-  shift: S(500, 36, 190),
+  warnings: S(500, 322, 0.95),
+  shift: S(500, 34, 190),
   telemetry: hidden(500, 230, 13),
   lane: { x: 500, y: 190, w: 120, h: 150, opacity: 0 },
   gapSel: { x: 500, y: 300, w: 200, h: 70, opacity: 0 },
-  screen: { x: 500, y: 190, w: 212, h: 262, opacity: 1, r: 26 },
+  screen: { x: 500, y: 178, w: 196, h: 236, opacity: 1, r: 26 },
 };
 
 /**
@@ -152,7 +161,7 @@ const wing: LayoutGeo = {
       [56, 86],
     ],
     1,
-    {},
+    { needleLen: 24 },
     WING_BEND,
   ),
   drive: bar(
@@ -162,18 +171,18 @@ const wing: LayoutGeo = {
       [944, 86],
     ],
     -1,
-    {},
+    { needleLen: 24 },
     WING_BEND,
   ),
   aux: collapsed(500, 320, 30),
   text: {
     speed: S(500, 200, 112),
     unit: S(500, 232, 16),
-    gear: S(500, 90, 40),
-    mode: S(500, 44, 14),
+    gear: S(500, 92, 40),
+    mode: S(500, 48, 14),
     drive: S(810, 324, 15),
     aux: S(190, 324, 14, 0.85),
-    assist: S(500, 350, 14),
+    assist: S(500, 350, 14, 1, 420),
     setLabel: hidden(500, 350, 12),
     set: hidden(500, 350, 20),
     lead: hidden(500, 200, 14),
@@ -184,22 +193,25 @@ const wing: LayoutGeo = {
   telemetry: hidden(500, 230, 13),
   lane: { x: 500, y: 150, w: 150, h: 160, opacity: 0 },
   gapSel: { x: 500, y: 300, w: 220, h: 70, opacity: 0 },
-  screen: { x: 500, y: 140, w: 232, h: 236, opacity: 0.55, r: 34 },
+  // Ends above the scales' "0" ticks and labels (its lower corners used to sit on them).
+  screen: { x: 500, y: 134, w: 232, h: 208, opacity: 0.55, r: 34 },
 };
 
 /** 2 · Large central dial (rpm or motor power) with compact supporting dials. */
 const central: LayoutGeo = {
-  speed: dial(170, 196, 104, false),
-  drive: dial(500, 196, 160, true, { track: 8, value: 11, tick: 16, label: 40, labelSize: 19, needleLen: 74, needleWidth: 6 }),
-  aux: dial(830, 196, 104, false),
+  // Labels further in than the ticks so the needles never reach them.
+  speed: dial(170, 196, 104, false, { label: 40, needleLen: 22 }),
+  drive: dial(500, 196, 160, true, { track: 8, value: 11, tick: 16, label: 56, labelSize: 19, needleLen: 40, needleWidth: 6 }),
+  aux: dial(830, 196, 104, false, { label: 40, needleLen: 22 }),
   text: {
     speed: S(170, 222, 44),
     unit: S(170, 248, 14),
     gear: S(500, 222, 100),
     mode: S(500, 132, 18),
-    drive: S(500, 268, 18),
-    aux: S(830, 236, 18),
-    assist: S(830, 336, 14),
+    drive: S(500, 254, 18, 1, 150),
+    // Narrow enough to stay clear of the dial's needle and labels.
+    aux: S(830, 220, 16, 1, 124),
+    assist: S(830, 336, 14, 1, 300),
     setLabel: hidden(830, 336, 12),
     set: hidden(830, 336, 20),
     lead: hidden(500, 200, 14),
@@ -239,7 +251,7 @@ const digital: LayoutGeo = {
     mode: S(705, 136, 18),
     drive: S(705, 266, 17),
     aux: hidden(870, 150, 14),
-    assist: S(805, 300, 15),
+    assist: S(805, 300, 15, 1, 300),
     setLabel: hidden(805, 300, 12),
     set: hidden(805, 300, 20),
     lead: hidden(500, 200, 14),
@@ -265,7 +277,7 @@ const acc: LayoutGeo = {
     mode: S(118, 336, 16),
     drive: S(150, 258, 13),
     aux: hidden(150, 280, 12),
-    assist: S(850, 162, 16),
+    assist: S(850, 162, 16, 1, 290),
     setLabel: S(850, 40, 13),
     // Set speed: clearly smaller than the actual speed (66) so the actual speed stays primary; green while active.
     set: S(850, 96, 44),
@@ -323,7 +335,9 @@ function mixScale(a: ScaleGeo, b: ScaleGeo, t: number): ScaleGeo {
 
 function mixSpot(a: Spot, b: Spot, t: number): Spot {
   const u = tReadout(t);
-  return { x: lerp(a.x, b.x, u), y: lerp(a.y, b.y, u), size: lerp(a.size, b.size, u), opacity: fade(a.opacity, b.opacity, t) };
+  const out: Spot = { x: lerp(a.x, b.x, u), y: lerp(a.y, b.y, u), size: lerp(a.size, b.size, u), opacity: fade(a.opacity, b.opacity, t) };
+  if (a.w !== undefined || b.w !== undefined) out.w = lerp(a.w ?? b.w!, b.w ?? a.w!, u);
+  return out;
 }
 
 function mixBox<B extends Box>(a: B, b: B, t: number): B {

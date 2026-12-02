@@ -8,6 +8,7 @@ import {
   GAP_PRESETS,
   STANDSTILL_GAP_M,
   customPolicy,
+  fmtGapS,
   normaliseDistance,
   normaliseTime,
   policyText,
@@ -57,7 +58,7 @@ export function AccView() {
   const [draft, setDraft] = useState<{ mode: CustomGapMode; text: string } | null>(null);
   const [mode, setMode] = useState<CustomGapMode>(saved.mode);
   const value = mode === 'time' ? saved.timeS : saved.distanceM;
-  const text = draft && draft.mode === mode ? draft.text : mode === 'time' ? value.toFixed(1) : String(value);
+  const text = draft && draft.mode === mode ? draft.text : mode === 'time' ? fmtGapS(value) : String(value);
   const range = mode === 'time' ? CUSTOM_TIME_RANGE_S : CUSTOM_DISTANCE_RANGE_M;
   const stepSize = mode === 'time' ? CUSTOM_TIME_STEP_S : CUSTOM_DISTANCE_STEP_M;
   const unit = mode === 'time' ? 's' : 'm';
@@ -93,7 +94,7 @@ export function AccView() {
     const base = invalid || normalised === null ? value : normalised;
     const next = mode === 'time' ? normaliseTime(base + dir * stepSize) : normaliseDistance(base + dir * stepSize);
     if (next === null) return;
-    setDraft({ mode, text: mode === 'time' ? next.toFixed(1) : String(next) });
+    setDraft({ mode, text: mode === 'time' ? fmtGapS(next) : String(next) });
     if (settings.custom) app.setAccGap({ ...settings, custom: mode === 'time' ? { ...saved, mode, timeS: next } : { ...saved, mode, distanceM: next } });
   };
   const switchMode = (m: CustomGapMode) => {
@@ -210,9 +211,11 @@ export function AccView() {
             {invalid
               ? `Enter a number between ${range[0]} and ${range[1]} ${unit}.`
               : clamped
-                ? `Will be saved as ${mode === 'time' ? normalised!.toFixed(1) : normalised} ${unit} (range ${range[0]}–${range[1]} ${unit}, steps of ${stepSize} ${unit}).`
+                ? `Will be saved as ${mode === 'time' ? fmtGapS(normalised!) : normalised} ${unit} (range ${range[0]}–${range[1]} ${unit}${mode === 'time' ? ', to 0.01 s' : `, steps of ${stepSize} ${unit}`}).`
                 : mode === 'time'
-                  ? `Grows with speed: ${STANDSTILL_GAP_M} m at a stop plus this many seconds of travel.`
+                  ? normalised !== null && normalised < 0.6
+                    ? `Very short: ${STANDSTILL_GAP_M} m plus ${fmtGapS(normalised)} s of travel${normalised === 0 ? ' (5 m at every speed)' : ''}. Collision avoidance still brakes for a lead that closes in.`
+                    : `Grows with speed: ${STANDSTILL_GAP_M} m at a stop plus this many seconds of travel.`
                   : 'Held at every speed, including at a stop.'}
           </p>
           <Preview policy={customPolicy(preview)} />

@@ -120,6 +120,27 @@ describe('ACC settings page (UI)', () => {
     expect(input().value).toBe('2.7');
   });
 
+  it('time gaps below 0.5 s, to the hundredth, down to 0 s: entered, used and shown as typed', () => {
+    const store = createMemoryStore();
+    store.set(SETTINGS_KEY, JSON.stringify({ activeVehicleId: LEXUS }));
+    const view = renderAt('#/acc', store);
+    fireEvent.change(input(), { target: { value: '0.25' } });
+    expect(screen.getByText(/Very short: 5 m plus 0.25 s of travel/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Use custom gap' }));
+    expect(saved(store).accGap).toEqual({ choice: 'custom', custom: { mode: 'time', timeS: 0.25, distanceM: 40 } });
+    fireEvent.change(input(), { target: { value: '-3' } });
+    expect(screen.getByText(/Will be saved as 0.0 s/)).toBeTruthy();
+    fireEvent.keyDown(input(), { key: 'Enter' });
+    expect(saved(store).accGap.custom.timeS).toBe(0);
+    expect(screen.getByText(/5 m at every speed/)).toBeTruthy();
+    // + steps by 0.1 s from there.
+    fireEvent.click(screen.getByRole('button', { name: 'Increase by 0.1 s' }));
+    expect(saved(store).accGap.custom.timeS).toBe(0.1);
+    view.unmount();
+    renderAt('#/drive', store);
+    expect(within(document.querySelector('.drive__lower')!).getByRole('button', { name: 'Following gap: custom, 0.1 s' }).getAttribute('aria-pressed')).toBe('true');
+  });
+
   it('presets and Reset: reset returns to Default and the saved custom gap stays available', () => {
     const store = createMemoryStore();
     store.set(SETTINGS_KEY, JSON.stringify({ activeVehicleId: LEXUS, accGap: { choice: 'custom', custom: { mode: 'time', timeS: 2.7, distanceM: 40 } } }));
