@@ -147,7 +147,7 @@ node scripts/cluster-review/acc-captures.mjs --root <build> --out <dir>
 
 ## Follow-up (December 2)
 
-Tested code: `409c556` (production build of that tree; Chromium 158.0.8127.36 headless, Playwright 1.63.0).
+Tested code: `90af634` (production build of that tree; Chromium 158.0.8127.36 headless, Playwright 1.63.0).
 
 Owner request on PR #19:
 - fix the overlapping parts of the first layout (two dials);
@@ -235,4 +235,3 @@ The UI test that waited a fixed 1000 ms for a change of layout now waits until t
 - **ACC lane view:** `acc-lane-check` (stuck, mid, custom 250 m) all OK.
 - **Gauges:** `gauge-check` with the shorter needles, on two dials at 120 Hz with jitter, the central dial at 60 Hz, and swiping at 144 Hz with jitter. Fill vs value ≤ 0.92 rpm, fill vs needle ≤ 0.15 rpm, live values in all 535 moving frames.
 - **Native iPad Safari is still not run here.**
-

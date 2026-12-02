@@ -74,7 +74,7 @@ update_2026-12-02:
     owner_request (PR #19 chat): fix overlapping parts of dial layout 1 (screenshot: twin dials at 0 km/h, Lexus; red-circle annotations did not come through, owner confirmed "you know the overlapping parts"); allow ACC time margin below 0.5 s ("any number", must not crash); transitions "a little bit slower"
     codex_review: Codex.md @409c556 (reviewed c40824f): P2 acc_canvas_not_fully_cleared_after_switch (hidden-scene clear under prior transform; 390x844 DPR1 reduced motion: 3074 px left at alpha 255); note: local jsdom flake Cluster.ui.test 142-146 (fixed 1000 ms wait)
   commits:
-    - 409c556: layouts/labels/Cluster/laneView/motion/accGap/AccView/GapSelector/DriveView + tests + lane-clear-check.mjs + README
+    - 90af634: layouts/labels/Cluster/laneView/motion/accGap/AccView/GapSelector/DriveView + tests + lane-clear-check.mjs + README
     - (docs commit): Claude.md, docs/cluster-review/dashboard-fixes (README section, two-dials-at-rest.png, layouts-1-3-after.png), docs/cluster-review/README.md note
   overlaps_found (at c40824f, src/components/cluster/__tests__/overlap.test.ts against HEAD layouts: 7 failing checks):
     twin: speed needle rests on "0" label (rim needle 0.55 r = 80 u crosses label ring at r-36); dial rims (cx 250/750 r 150 +stroke) 9 u under panel (x 394-606); warnings row (y 305.6-330.4) across panel bottom edge (y 321); assist up to 35 chars x 0.68 em x 15 = 357 u > panel 212 (over both dials); EV drive text "478 kW · boost" over power dial 0/500 labels
@@ -89,7 +89,7 @@ update_2026-12-02:
     AccView.tsx: hint for < 0.6 s ("Very short: 5 m plus t s of travel (5 m at every speed at 0). Collision avoidance still brakes ..."); clamp message "range 0-5 s, to 0.01 s"
     controller: unchanged (audit: no division by policy time gap; needMin only when roomMin > 0; roomLag <= 0 guarded; safe uses max(s-5, 0.1); P.minTimeGapS/P.timeGapS are constant params)
   tests_new_or_changed: overlap.test.ts (5 layouts x ICE/EV worst-case content, MARGIN 3; twin dials >= 8 u from panel and lights >= 8 u below it; fitText split); laneView.test.ts + full-clear test (fake ctx tracks transform; every clear == [0,0,w,h] for 336x121/775x279/722x260 at DPR 1/2); accGap.test.ts (range 0, 0.01 rounding, fmtGapS; stuck + cut-in 90 s at 0/0.01/0.25/0.49 s finite and automated, min lead gap > 0; 2.0->0->2.0 s blend no request step < 0.05, near 5 m at 80 km/h; 0 s behind lead braking 6 m/s2 stops, finite); Acc.ui (0.25 s, -3 -> 0.0 s, + -> 0.1 s, Live Drive chip 0.1 s); Cluster.ui (poll until layout 0 and gap buttons hidden, max 4 s, instead of fixed 1000 ms)
-  verification (Chromium 158.0.8127.36 headless, Playwright 1.63.0, production build of the 409c556 tree):
+  verification (Chromium 158.0.8127.36 headless, Playwright 1.63.0, production build of the 90af634 tree):
     npm_run_check: PASS 54 files + 1 skipped / 1672 tests + 1 skipped, typecheck, lint, build (pre-existing chunk warning); git diff --check clean
     lane_clear_check: before c40824f 6/8 FAIL (390x844 DPR1 reduced 3365 px alpha 255, animated 1662 px alpha 21; DPR2 reduced 5352 / animated 2311 alpha 28; 1024x768 DPR1 reduced 5036 / animated 1511 alpha 14; DPR2 0/0); after 8/8 ok (0 px left, repainted on return)
     motion_check: 32/32; settle next 768-783, swipe 688-710, rapid 739-758, reversal 699-709, interrupted 765-771 ms (16 rad/s: 624-652 / 579-596 / 615-624 / 590-608 / 633-659); jump ratio <= 0.5; reduced motion 0 intermediate
