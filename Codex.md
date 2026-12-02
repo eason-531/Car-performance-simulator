@@ -8,53 +8,63 @@
 {
   "schema": "codex-branch-review/v1",
   "branch": "claude/awesome-davinci-bkozgb",
-  "reviewed_head": "c40824f8e1634d8679eaecc4a9fcc249e2d92d2e",
-  "claude_md": "6fb61eb0a7f0883945d620c544d7db340a316d2d",
-  "log_commit": "c40824f8e1634d8679eaecc4a9fcc249e2d92d2e",
-  "implementation": "adcf6124c2619d23dc5c5b76e8bae2c4bf4670ef",
+  "reviewed_head": "4f102b1981f8a12d06a5ef4ff900420734dfb811",
+  "claude_md": "e8d801cd4f88cebba1c21f182dc595aa14833f7a",
+  "log_commit": "4f102b1981f8a12d06a5ef4ff900420734dfb811",
+  "implementation": "90af63484d67ebdfa5cd266990b13b01a0452148",
+  "previous_handoff": "409c556e72e12077202c988644dc284c441fec33",
   "base": "f71494ed528d95442ae4cdee462edde9321736b4",
-  "implementation_range": "f71494ed528d95442ae4cdee462edde9321736b4..c40824f8e1634d8679eaecc4a9fcc249e2d92d2e",
   "pull_request": "https://github.com/eason-531/Car-performance-simulator/pull/19",
-  "objective": "Complete the dashboard rendering corrections and the scoped ACC settings/display fixes from the December 1 preview.",
+  "objective": "Finish the Live Drive cluster layout, canvas lifecycle and short custom ACC gap follow-up for the December 2 preview.",
   "observations": [
-    "The branch-local diff aligns value fill and needle geometry, rounds angular label bends and fades crowded labels, and replaces the ACC lane SVG with a canvas backed by a single lane scene.",
-    "The previous blank ACC input failure and missing out-of-range target marker are fixed here. On the pinned Chromium production build, clearing the active fixed 250 m field made it invalid, and Tab restored 250 while retaining the active 250 m. The configured 250 m target is represented in the ACC scene by the beyond-range marker.",
-    "The exact preview build in the user's recording was inferred from matching the layouts and recorded behavior. Its Vercel URL required sign-in. The branch work is based on verified PR #18 head f71494e."
+    "Claude's new branch log describes the verified changes in 90af634. The reviewed head adds documentation and images after the implementation. The new dashboard layouts shorten needles and fit readouts, slow layout transitions, and retain the prior fill agreement work.",
+    "Closed prior P2 acc_canvas_not_fully_cleared_after_switch: the renderer clears the full backing store using the identity transform. Independent Chromium production test passed all 8 cases at 390×844 and 1024×768, DPR 1 and 2, normal and reduced motion, showing 0 nontransparent pixels after leaving ACC and repainting on return. See src/components/cluster/laneView.ts:340-367.",
+    "Custom time supports 0–5 seconds to hundredths. Independently verified that the saved zero survived reload, appeared as the active Live Drive custom choice, and Auto Drive engaged with Stuck traffic without page errors in the quick browser check. The controller and queued-gap fixes from parent PR #18 are out of scope for this diff."
   ],
   "findings": [
     {
-      "id": "acc_canvas_not_fully_cleared_after_switch",
+      "id": "acc_first_custom_save_discards_draft",
       "priority": "P2",
       "files": [
-        "src/components/cluster/Cluster.tsx:222-251",
-        "src/components/cluster/Cluster.tsx:480-484"
+        "src/views/AccView.tsx:79-91",
+        "src/views/AccView.tsx:186-207",
+        "src/__tests__/Acc.ui.test.tsx:127-130"
       ],
-      "evidence": "Pinned production build, Chromium touch emulation, Lexus, 390×844 CSS px, DPR 1, prefers-reduced-motion: reduce. Start on layout 5, choose layout 1, wait 900 ms. The cluster is on layout index 0 and laneScene is null, but the 336×121 backing canvas still has all 3,074 nontransparent pixels, max alpha 255. DPR 2 at the same viewport leaves 5,417 of 10,918 pixels, and 1024×768/DPR 1 leaves 5,035 of 14,430. With normal motion 390×844/DPR 1 leaves 600 low-alpha pixels. The hidden-scene clear runs under the prior scene transform (0.336 at 390×844/DPR 1) so it fails to cover the backing store. The visible paint path explicitly resets that transform before clearing.",
-      "impact": "A full-opacity frozen road or cars can remain over a different dashboard following a reduced-motion layout change. The normal animation can also leave faint residual pixels.",
-      "acceptance": "When the lane scene becomes hidden, the entire canvas is visually clear regardless of prior scale, translation or DPR. Verify transitioning out of and back into ACC at 390×844 and 1024×768, with reduced motion and with animation; include DPR 1 and 2. Preserve the ACC road and target when the scene is visible. Add a check at the browser canvas/pixel level or equivalent that would fail on this head."
+      "evidence": "Fresh profile, ACC page, type 0.25 s and click or tap Use custom gap. The input showed 0.25 before activation, but the selected and persisted value was 1.8 s. The input blur calls commit(false), which clears the draft then returns because no custom setting exists. The subsequent click reads the default draft fallback. The new test calls fireEvent.click(), which skips the focus/blur sequence. The prior implementation c40824f exhibited the same first-save behavior when entering 2.75 s. The inherited bug now obstructs a normal entry point for the new values.",
+      "impact": "The first custom gap is silently replaced by a different value. This blocks the new short-gap flow for a fresh profile.",
+      "acceptance": "From a fresh profile, entering 0.25 s, 0.0 s, or a valid custom distance and activating Use custom gap by mouse, touch, or keyboard applies that exact candidate and persists it through Drive and reload. Keep the existing invalid-value and deliberate clamp behavior. Exercise a browser-level or equivalent focus-realistic regression that fails on this head."
+    },
+    {
+      "id": "acc_hundredths_rounding_ties_are_inconsistent",
+      "priority": "P3",
+      "files": [
+        "src/assist/accGap.ts:81-88"
+      ],
+      "evidence": "With a saved custom gap, typed 0.005 saved as 0.01 s while typed 0.145 saved as 0.14 s in both Chromium click and touch runs. Math.round(value / 0.01) sees the latter as slightly below the half-hundredth.",
+      "impact": "Equivalent decimal rounding ties are handled inconsistently at the new input resolution.",
+      "acceptance": "Use a consistent decimal tie convention for the advertised hundredths, with tests around exact ties and immediately adjacent values. Preserve valid hundredths and the 0–5 s limits."
     }
   ],
-  "outstanding": [
-    "Native iPad Safari should confirm stale lane bodies no longer appear in stop-and-go traffic, steady and shifting needle/fill agreement, angular labels and swipe feel with actual Safari toolbars. The owner-observed low repaint cadence has no confirmed cause.",
-    "Integration dependency: #19 is stacked on open draft #18. The parent still carries the controller mode-switch and queued-gap findings. This branch-local diff leaves those controller files unchanged."
-  ],
   "verification": {
-    "github_ci": "https://github.com/eason-531/Car-performance-simulator/actions/runs/46594380827",
+    "github_ci": "https://github.com/eason-531/Car-performance-simulator/actions/runs/46905215189",
     "vercel": "success",
-    "diff_check": "clean against the PR base",
-    "local": "Node 22.23.5 typecheck, lint, Vite build and diff --check passed. Full suite 1653 passed, 1 failed, 1 env-gated skip. The failure is an inherited local JSDOM animation assertion at src/__tests__/Cluster.ui.test.tsx:142-146 (layout remains 4 after a 1000 ms wait). It repeated in focused runs on this head and on PR #18's 6d09157, whose source tree matches the base f71494e. In Chromium the switch reached layout 0; GitHub CI passed. Keep the local JSDOM result visible without attributing it to a new product regression.",
-    "browser": "Independent pinned Vite production build in Chromium 158.0.8127.0: Lexus passed 60 viewport/layout/assist combinations and six touch-gesture checks, including 1024×768 and 1133×744 landscape with Auto Drive on and off, portrait and desktop sizes. Cadillac 120 Hz simulated jitter/dropped-frame swipe run measured at most 0.13 rpm fill-to-needle disagreement, 236/236 moving frames with live values, and zero page errors. Native hardware coverage is pending. The canvas-retention repro is an additional check beyond the viewport harness.",
-    "captures": "https://github.com/eason-531/Car-performance-simulator/blob/c40824f8e1634d8679eaecc4a9fcc249e2d92d2e/docs/cluster-review/dashboard-fixes/README.md",
-    "limitations": "Chromium touch and simulated refresh, with no native iPad Safari or actual high-refresh display tested."
+    "build": "Independent pinned production build passed. git diff --check clean.",
+    "local": "Node 22.23.5 typecheck, lint, Vite production build and 1,672 tests passed, with one env-gated test skipped.",
+    "viewport": "Chromium 158.0.8127.0 production build of 4f102b1 passed 60 Lexus viewport/layout/Auto Drive combinations and six emulated touch checks. Both paddles were visible and hit-testable without scrolling at 1024×768 and 1133×744 for all five layouts with Auto Drive on and off. Portrait and desktop sizes passed. Native Safari and screen hardware were not available.",
+    "captures": "https://github.com/eason-531/Car-performance-simulator/blob/4f102b1981f8a12d06a5ef4ff900420734dfb811/docs/cluster-review/dashboard-fixes/README.md"
   },
+  "open_items": [
+    "Native iPad Safari verification for real touch, toolbar and safe-area viewport, lane painting and gauge rendering remains open. The simulated result does not establish ProMotion or repaint cadence.",
+    "PR #19 remains stacked on draft PR #18. The ACC mode-switch braking step and queued choice issues remain in the parent review. Eason owns the integration/merge decision."
+  ],
   "dependencies": [
-    "Access to a native iPad Safari session for the device-specific behavior and toolbar verification.",
-    "Eason owns the integration and merge decision for the stacked PRs."
+    "Native Safari on iPad hardware for device confirmation.",
+    "Eason owns merging the stacked PRs."
   ],
   "execution_policy": [
-    "Own this branch objective end to end. Choose a substantial coherent batch from the branch backlog, resolve verified priority findings, independently inspect affected flows for closely related defects and edge cases, and keep advancing the next highest-value unblocked work in scope. Finish usable and verified work without arbitrary quotas or unrelated changes.",
-    "Make routine reversible engineering decisions independently and log consequential assumptions. Diagnose setbacks, try reasonable authorized alternatives, and keep independent work moving. Surface genuine blockers promptly with what is pending, impact, prior attempts and the exact input, access, decision or action needed. Escalate Eason dependencies including permissions, consequential product choices and merging. Record routine recoverable work in Claude.md and the PR.",
-    "Review the diff and run relevant checks including npm run check when feasible. Regenerate affected outputs, verify compatibility and source provenance, and record what was completed, actual evidence and remaining blockers in branch Claude.md. Keep measured data and assumptions explicit and reuse the existing PR workflow."
+    "Own the branch objective end to end in this session. Choose a substantial coherent batch from the branch backlog, resolve verified priorities, review affected flows for related defects, and continue into the highest-value unblocked branch work. Finish usable, verified work without arbitrary quotas or unrelated changes.",
+    "Make routine reversible decisions independently and record consequential assumptions. Diagnose setbacks, try authorized alternatives, and advance independent work. Escalate genuine blockers promptly with impact, attempts and exact input, access, decision or action needed. Eason owns permissions, consequential choices and merging. Record ordinary progress and recoverable setbacks in Claude.md and the PR.",
+    "Review the diff and run relevant checks including npm run check when feasible. Regenerate affected outputs, verify compatibility and source provenance, and record completed work, evidence and outstanding blockers in branch Claude.md under its existing rules. Keep measured data and assumptions explicit and reuse the existing PR workflow."
   ]
 }
 ```
