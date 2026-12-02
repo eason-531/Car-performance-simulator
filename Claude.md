@@ -68,4 +68,35 @@ remaining:
   - PR #18 Codex.md findings not in this scope (untouched): P2 acc_gap_mode_switch_braking_step (autoDrive.ts), P2 acc_queued_gap_uses_later_choice (useDriveSimulation/driveScheduler), P3 acc_default_fingerprints_depend_on_node_runtime; fixed here: P2 acc_blank_replaces_saved_gap, P3 acc_cluster_loses_out_of_range_target
   - rim needles on round dials pass over the nearest tick label (e.g. 80 km/h) as on PR #18; unchanged (not in brief)
   - Codex.md left as PR #18's review (Codex clears it)
+
+update_2026-12-02:
+  inputs:
+    owner_request (PR #19 chat): fix overlapping parts of dial layout 1 (screenshot: twin dials at 0 km/h, Lexus; red-circle annotations did not come through, owner confirmed "you know the overlapping parts"); allow ACC time margin below 0.5 s ("any number", must not crash); transitions "a little bit slower"
+    codex_review: Codex.md @409c556 (reviewed c40824f): P2 acc_canvas_not_fully_cleared_after_switch (hidden-scene clear under prior transform; 390x844 DPR1 reduced motion: 3074 px left at alpha 255); note: local jsdom flake Cluster.ui.test 142-146 (fixed 1000 ms wait)
+  commits:
+    - 409c556: layouts/labels/Cluster/laneView/motion/accGap/AccView/GapSelector/DriveView + tests + lane-clear-check.mjs + README
+    - (docs commit): Claude.md, docs/cluster-review/dashboard-fixes (README section, two-dials-at-rest.png, layouts-1-3-after.png), docs/cluster-review/README.md note
+  overlaps_found (at c40824f, src/components/cluster/__tests__/overlap.test.ts against HEAD layouts: 7 failing checks):
+    twin: speed needle rests on "0" label (rim needle 0.55 r = 80 u crosses label ring at r-36); dial rims (cx 250/750 r 150 +stroke) 9 u under panel (x 394-606); warnings row (y 305.6-330.4) across panel bottom edge (y 321); assist up to 35 chars x 0.68 em x 15 = 357 u > panel 212 (over both dials); EV drive text "478 kW · boost" over power dial 0/500 labels
+    wing: panel (y 22-258) lower corners over both scales' "0" tick/label (x 400/600, y 242-270)
+    central: aux text 162 u wide > aux dial free space (boost needle at 6-12.5 % and 87.5-94 % crossed it; EV motor-speed label "20" touched it); EV drive text over big-dial 0/500 labels; needles over labels on all three dials
+  changes:
+    labels.ts: needleLength(g, scale) = lerp(needleLen, min(needleLen, max(10, label - hypot(chars*0.62*size/2, 0.8*size/2) - NEEDLE_LABEL_GAP 3.5 - needleWidth/2 - needleInset)), clamp01(labelOpacity/0.15)) (widest label of the scale; continuous through transitions; ACC speed dial labels hidden -> full length); fitText(text, size, maxW, em): fits -> unchanged; shrink to >= 0.8 size; else 2 lines at the " · " minimising the longest line (size to fit); textWidth
+    layouts.ts: Spot.w (max width, mixed in transitions); twin: dials (242,186) / (758,186) r 146, label 48, needleInset 3, needleLen 24; texts speed (242,214,66) unit (242,246) gear (500,192,96) mode (500,102) drive (758,238,16,w150) aux (500,230,w176) assist (500,266,w176); warnings (500,322); shift (500,34); screen (500,178) 196x236 (y 60-296); wing: markers needleLen 24, screen (500,134) 232x208 (y 30-238), gear (500,92) mode (500,48), assist w420; central: speed/aux small dials label 40 needleLen 22, drive dial label 56 needleLen 40, drive text (500,254,w150), aux text (830,220,16,w124), assist w300; digital assist w300; ACC assist w290
+    Cluster.tsx: ScaleLive needle length = needleLength; T fits text to s.w (em 0.68 for assist) with 2-line tspans (y - 0.62 size, dy 1.18 size); LaneCanvas -> renderLaneCanvas (laneView.ts): resize when shown, setTransform(1,0,0,1,0,0) + clearRect(full backing store) every call (hidden too), then drawing transform + paintLane; skip only when nothing painted and hidden
+    motion.ts: SPRING_OMEGA 16 -> 13 rad/s (settle ~0.7 s; 95 % of the way ~0.37 s); motion-check.mjs constant 13, capture window 1500 ms
+    accGap.ts: CUSTOM_TIME_RANGE_S [0.6,5] -> [0,5]; CUSTOM_TIME_RESOLUTION_S 0.01 (normaliseTime rounds to 0.01, -0 -> 0); CUSTOM_TIME_STEP_S 0.1 (buttons); fmtGapS (1 decimal unless hundredths set); policyText uses it; GapSelector/AccView/DriveView status use it
+    AccView.tsx: hint for < 0.6 s ("Very short: 5 m plus t s of travel (5 m at every speed at 0). Collision avoidance still brakes ..."); clamp message "range 0-5 s, to 0.01 s"
+    controller: unchanged (audit: no division by policy time gap; needMin only when roomMin > 0; roomLag <= 0 guarded; safe uses max(s-5, 0.1); P.minTimeGapS/P.timeGapS are constant params)
+  tests_new_or_changed: overlap.test.ts (5 layouts x ICE/EV worst-case content, MARGIN 3; twin dials >= 8 u from panel and lights >= 8 u below it; fitText split); laneView.test.ts + full-clear test (fake ctx tracks transform; every clear == [0,0,w,h] for 336x121/775x279/722x260 at DPR 1/2); accGap.test.ts (range 0, 0.01 rounding, fmtGapS; stuck + cut-in 90 s at 0/0.01/0.25/0.49 s finite and automated, min lead gap > 0; 2.0->0->2.0 s blend no request step < 0.05, near 5 m at 80 km/h; 0 s behind lead braking 6 m/s2 stops, finite); Acc.ui (0.25 s, -3 -> 0.0 s, + -> 0.1 s, Live Drive chip 0.1 s); Cluster.ui (poll until layout 0 and gap buttons hidden, max 4 s, instead of fixed 1000 ms)
+  verification (Chromium 158.0.8127.36 headless, Playwright 1.63.0, production build of the 409c556 tree):
+    npm_run_check: PASS 54 files + 1 skipped / 1672 tests + 1 skipped, typecheck, lint, build (pre-existing chunk warning); git diff --check clean
+    lane_clear_check: before c40824f 6/8 FAIL (390x844 DPR1 reduced 3365 px alpha 255, animated 1662 px alpha 21; DPR2 reduced 5352 / animated 2311 alpha 28; 1024x768 DPR1 reduced 5036 / animated 1511 alpha 14; DPR2 0/0); after 8/8 ok (0 px left, repainted on return)
+    motion_check: 32/32; settle next 768-783, swipe 688-710, rapid 739-758, reversal 699-709, interrupted 765-771 ms (16 rad/s: 624-652 / 579-596 / 615-624 / 590-608 / 633-659); jump ratio <= 0.5; reduced motion 0 intermediate
+    viewport_check: Cadillac 66/66, Lexus 66/66 (paddles 1024x768 587-665, 1133x744 568-646 px; min text 10.1/9.4/9.3/9.0/11.0/13.0 px)
+    acc_lane_check (20 s): stuck, mid, mid custom 250 m: all 0 violations
+    gauge_check: L1 120 Hz jitter fill <= 0.46 rpm, fill-needle <= 0.11; L3 60 Hz fill <= 0.43, fill-needle <= 0.11; L1 swipe 144 Hz jitter fill <= 0.92, fill-needle <= 0.15, live 535/535 moving frames; page errors 0
+    short_gap_browser (Cadillac, Auto Drive, 25 s each): 0 s stuck (min lead 5 m), 0 s heavy, 0.25 s cut-in (10 m at 80 km/h), 0.05 s mid: page errors 0, NaN/Infinity/undefined on screen 0
+    captures: two-dials-at-rest.png (Lexus 0 km/h, 1133x744 DPR 2, c40824f vs now), layouts-1-3-after.png
+  remaining: native iPad Safari (unchanged); PR #18 controller findings (unchanged); Codex.md left for Codex
 ```

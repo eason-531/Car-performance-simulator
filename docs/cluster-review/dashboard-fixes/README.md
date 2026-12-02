@@ -1,6 +1,8 @@
 # Live Drive dashboard regressions (December 1 preview): comparison and fixes
 
 Fix: `adcf612` on `claude/awesome-davinci-bkozgb`, stacked on PR #18 (`claude/cool-goodall-g1pgbu`, head `f71494e`).
+Follow-up of December 2 (two-dial layout overlaps, short ACC time gaps, slower transitions, Codex P2 on the lane
+canvas): [section at the end](#follow-up-december-2).
 
 ## Builds compared
 
@@ -142,3 +144,95 @@ node scripts/cluster-review/acc-captures.mjs --root <build> --out <dir>
 - **PR #18's other Codex findings are untouched here:**
   - P2 `acc_gap_mode_switch_braking_step`, P2 `acc_queued_gap_uses_later_choice`: controller and scheduler, not the dashboard;
   - P3 `acc_default_fingerprints_depend_on_node_runtime`.
+
+## Follow-up (December 2)
+
+Tested code: `409c556` (production build of that tree; Chromium 158.0.8127.36 headless, Playwright 1.63.0).
+
+Owner request on PR #19:
+- fix the overlapping parts of the first layout (two dials);
+- allow ACC time gaps below 0.5 s, any number, without crashing;
+- make the layout changes a little slower.
+
+Also Codex's P2 on `c40824f` (`acc_canvas_not_fully_cleared_after_switch`).
+
+### Two-dial layout: what overlapped and what changed
+
+| Overlap at `c40824f` | Change |
+| --- | --- |
+| The speed needle rested on the "0" label at a standstill. Every needle crossed the number it passed: rim needles 0.55 × radius long. | Rule for every layout: a needle (or bar marker) ends ≥ 3.5 units, round cap included, before the ring of tick labels. The bound is half the diagonal of the widest label's box (`needleLength`). The two-dial layout's labels moved in (48 units from the rim), so the rim needle is 24 units long; the large central dial's labels likewise (56), needle 40. |
+| The dial rims ran 9 units under the centre panel's sides. | Dials at x 242 / 758, radius 146; panel 196 × 236. The gap is 10 units each side. |
+| The warning lights sat across the panel's bottom edge. | Panel ends at y 296; lights centred at 322, 14 units below it. |
+| A long status ("AUTO DRIVE · accelerating · max 120", up to 35 characters) would run over both dials. | Status and readouts have a width per layout. Longer text is set smaller (to 80 %), then split on two lines at the "·" that makes the longest line shortest (`fitText`). |
+
+The same collision test (`src/components/cluster/__tests__/overlap.test.ts`) also found overlaps on other layouts, fixed here:
+- **Angular layout:** the centre panel's lower corners sat on both scales' "0" tick and label. The panel now ends at y 238.
+- **Large-central-dial layout:** the boost readout was wider than its dial's free space, so the needle crossed it at low boost, and on EVs it touched the motor-speed "20" label. It is now 16 units, max 124 wide, at y 220. On EVs "478 kW · boost" ran into the power dial's "0" / "500" labels; it now sits higher, max 150 wide.
+
+**The collision test.** It runs on all five layouts at rest, with worst-case content: 3-digit speeds, a 10-speed gearbox, "e-CVT", EV power and motor speed, boost, 5–6 warning lights, the longest statuses and ACC readouts. It requires 3 units of clear space between:
+- every needle position (201 per scale) and every shown label;
+- the light rows and every scale, label, readout and the panel edge;
+- readouts and scales, labels, needles and each other;
+- the panel edge and every scale element.
+
+Run against `c40824f`'s layouts it fails on 7 checks: needle × label, lights × panel edge, status × dial scales, and more. Now it passes.
+
+![Two dials at rest, before and after](two-dials-at-rest.png)
+
+After: two dials with Auto Drive accelerating at 121 km/h (two-line status); angular; large central dial (Cadillac); large central dial (Ioniq 5 N, motor power and motor speed):
+
+![Layouts 1–3 after](layouts-1-3-after.png)
+
+### ACC time gap: 0 to 5 s, to the hundredth
+
+- **Range:** a custom time gap can be anything from 0 s to 5.0 s, rounded to 0.01 s (it was 0.6–5.0 s in 0.1 s steps). The − / + buttons still step by 0.1 s.
+- **Display:** values show as typed ("0.25 s", "0.3 s", "0.0 s").
+- **At 0 s:** the target is the 5 m standstill gap at every speed. The page says so, and that collision avoidance still brakes for a closing lead.
+- **Bad input:** a negative number is saved as 0. Blank or non-numeric text never changes the saved gap, as before.
+- **Crash safety:** the controller never divides by the selected time gap (its approach plan divides by the remaining room, which is guarded where it can reach zero).
+
+Tests:
+- **Controller and traffic:** 90 s of Auto Drive in Stuck and Cut-in traffic at 0, 0.01, 0.25 and 0.49 s, all values finite. A switch 2.0 s → 0 s → 2.0 s while following at 80 km/h blends with no step in the request. Following at 0 s behind a lead braking at 6 m/s² to a stop stays finite and stops.
+- **ACC page:** 0.25 s, −3 → 0 s, and + → 0.1 s, then the Live Drive chip.
+
+In the browser, with the Cadillac on Auto Drive for 25 s each, there were no page errors and no NaN/Infinity on screen:
+
+| Gap | Traffic | Result |
+| --- | --- | --- |
+| 0 s | Stuck | stopped at 5 m |
+| 0 s | Heavy | no errors |
+| 0.25 s | Cut-in | followed at 10 m at 80 km/h: 5 m + 0.25 s × 22 m/s |
+| 0.05 s | Mid | no errors |
+
+### Transitions a little slower
+
+The layout spring is 13 rad/s instead of 16. `motion-check` passes 32/32 at simulated 60/120/144 Hz, steady and with jitter and dropped frames, plus reduced motion. The jump ratio is ≤ 0.5.
+
+| | Next | Swipe | Two rapid swipes | Reversal | Interrupted |
+| --- | --- | --- | --- | --- | --- |
+| Settle, before (16 rad/s) | 624–652 ms | 579–596 ms | 615–624 ms | 590–608 ms | 633–659 ms |
+| Settle, now (13 rad/s) | 768–783 ms | 688–710 ms | 739–758 ms | 699–709 ms | 765–771 ms |
+
+The UI test that waited a fixed 1000 ms for a change of layout now waits until the change has happened, up to 4 s. That is the assertion Codex saw fail intermittently in jsdom.
+
+### Codex P2: lane canvas not fully cleared after leaving the ACC layout
+
+**Cause.** When the lane view hid, the canvas was cleared under the previous frame's drawing transform (scale 0.336 at 390×844, for example). So only a corner of the backing store was cleared, and the last road or cars could stay over another layout.
+
+**Fix.** `renderLaneCanvas` always clears the whole backing store from the identity transform. A unit test tracks the context's transform and checks that every clear covers the whole store.
+
+`node scripts/cluster-review/lane-clear-check.mjs` reads the canvas pixels after the ACC layout → layout 1:
+
+| 390×844 and 1024×768 · DPR 1 and 2 · reduced motion and animated (8 runs) | `c40824f` | Now |
+| --- | --- | --- |
+| Pixels left after leaving | 6 of 8 runs fail: up to 5,352 px, at full opacity with reduced motion, alpha ≤ 28 animated | 0 px in all 8 |
+| Painted again on return | yes | yes |
+
+### Checks on this follow-up
+
+- **`npm run check`:** pass. 54 test files plus 1 skipped; 1,672 tests (was 1,654).
+- **Viewports:** `viewport-check` 66/66 for the Cadillac and for the Lexus. Both paddles are inside the viewport and hit-testable in every layout, with Auto Drive off and on: paddle bottoms at 665 px at 1024×768 and 646 px at 1133×744. Smallest cluster text is 10.1 / 9.4 / 9.3 / 9.0 / 11.0 / 13.0 px.
+- **ACC lane view:** `acc-lane-check` (stuck, mid, custom 250 m) all OK.
+- **Gauges:** `gauge-check` with the shorter needles, on two dials at 120 Hz with jitter, the central dial at 60 Hz, and swiping at 144 Hz with jitter. Fill vs value ≤ 0.92 rpm, fill vs needle ≤ 0.15 rpm, live values in all 535 moving frames.
+- **Native iPad Safari is still not run here.**
+

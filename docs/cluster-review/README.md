@@ -48,7 +48,8 @@ readings changing, and had no page errors.
 | 144 Hz, jitter, drops | 649 ms | 586 ms | 618 ms (+2) | 593 ms (back) | 650 ms (back) | 0.50 | 261 |
 
 Spread across all six displays: next 647–656 ms, swipe 582–592 ms, rapid swipes 613–645 ms, reversal
-590–600 ms, interrupted 640–654 ms. The motion is a closed-form critically damped spring evaluated at the
+590–600 ms, interrupted 640–654 ms. (Follow-up, December 2: the owner asked for slightly slower changes; the spring
+is now 13 rad/s instead of 16, settling in 688–783 ms — see [dashboard-fixes/README.md](dashboard-fixes/README.md).) The motion is a closed-form critically damped spring evaluated at the
 animation timestamp (`src/components/cluster/motion.ts`), so there is no frame-rate setting and no 60 Hz
 assumption. **Reduced motion** (`prefers-reduced-motion: reduce`, 60 and 144 Hz with jitter): the layout
 changes with no intermediate positions and a 160 ms opacity fade.
