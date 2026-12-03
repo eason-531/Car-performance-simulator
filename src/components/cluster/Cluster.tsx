@@ -60,17 +60,27 @@ export interface ClusterData {
 
 const TONE: Record<ClusterData['assist']['tone'], string> = { off: 'var(--text-muted)', good: 'var(--good-text)', warning: 'var(--warning)', critical: 'var(--critical-text)' };
 
+/**
+ * The system's Reduce Motion setting (iPadOS/iOS: Settings › Accessibility › Motion › Reduce Motion; Safari and
+ * Chrome on iPad both follow it). One media query list for the component's life (not a new one, and a new
+ * listener, on every rendered frame), re-read when the effect subscribes in case it changed in between.
+ */
 function usePrefersReducedMotion(): boolean {
-  const query = typeof window !== 'undefined' && typeof window.matchMedia === 'function' ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+  const [query] = useState(() => (typeof window !== 'undefined' && typeof window.matchMedia === 'function' ? window.matchMedia('(prefers-reduced-motion: reduce)') : null));
   const [reduced, setReduced] = useState(() => query?.matches ?? false);
   useEffect(() => {
     if (!query) return;
     const on = () => setReduced(query.matches);
+    on();
     query.addEventListener?.('change', on);
     return () => query.removeEventListener?.('change', on);
   }, [query]);
   return reduced;
 }
+
+/** Reduced motion: the new layout appears at once, dimmed to this opacity, and brightens over `FADE_MS` (animation clock). */
+export const FADE_FROM = 0.35;
+export const FADE_MS = 160;
 
 const frac = (d: Pick<ScaleData, 'min' | 'max'>, v: number) => (Math.min(d.max, Math.max(d.min, v)) - d.min) / (d.max - d.min);
 const f1 = (v: number) => v.toFixed(1);
@@ -314,7 +324,13 @@ export function Cluster({
 }) {
   const reduced = usePrefersReducedMotion();
   const motion = useRef<MotionState>(createMotion(layout));
-  const [pos, setPos] = useState(layout);
+  const [pos, setPosState] = useState(layout);
+  // The position last sent to the screen (state commits later): a reduced-motion change is compared with this.
+  const shown = useRef(layout);
+  const setPos = useCallback((p: number) => {
+    shown.current = p;
+    setPosState(p);
+  }, []);
   const [fadeFrom, setFadeFrom] = useState<number | null>(null);
   const [fade, setFade] = useState(1);
   const raf = useRef(0);
@@ -352,7 +368,7 @@ export function Cluster({
       if (m.phase !== 'idle') raf.current = requestAnimationFrame(frame);
     };
     raf.current = requestAnimationFrame(frame);
-  }, []);
+  }, [setPos]);
   useEffect(() => () => cancelAnimationFrame(raf.current), []);
 
   // Reduced motion: an instant change, eased in by a short fade (opacity only), timed by the same clock.
@@ -360,8 +376,8 @@ export function Cluster({
     if (fadeFrom === null) return;
     let id = 0;
     const tick = (ts: number) => {
-      const k = Math.min(1, Math.max(0, (ts - fadeFrom) / 160));
-      setFade(0.35 + 0.65 * k);
+      const k = Math.min(1, Math.max(0, (ts - fadeFrom) / FADE_MS));
+      setFade(FADE_FROM + (1 - FADE_FROM) * k);
       if (k < 1) id = requestAnimationFrame(tick);
       else setFadeFrom(null);
     };
@@ -372,10 +388,18 @@ export function Cluster({
   const apply = useCallback(
     (next: MotionState, now: number) => {
       if (reduced && next.phase === 'spring') {
-        const changed = mod(next.target, LAYOUT_COUNT) !== mod(Math.round(sample(motion.current, now).pos), LAYOUT_COUNT);
+        // Compared with the layout on screen, which a reduced-motion drag never moves (the motion's own drag
+        // position can already be past halfway): a swipe fades in like a press.
+        const changed = mod(next.target, LAYOUT_COUNT) !== mod(Math.round(shown.current), LAYOUT_COUNT);
+        cancelAnimationFrame(raf.current);
+        raf.current = 0;
         motion.current = jump(next, next.target);
         setPos(next.target);
-        if (changed) setFadeFrom(now);
+        if (changed) {
+          // Dimmed in the same commit as the new layout, so it never shows at full opacity before the fade.
+          setFade(FADE_FROM);
+          setFadeFrom(now);
+        }
       } else {
         motion.current = next;
         setPos(sample(next, now).pos);
@@ -383,7 +407,7 @@ export function Cluster({
       }
       report(motion.current);
     },
-    [reduced, run, report],
+    [reduced, run, report, setPos],
   );
 
   const cancelDrag = useCallback(() => {
@@ -425,7 +449,7 @@ export function Cluster({
       return;
     }
     motion.current = dragTo(motion.current, now, e.clientX);
-    // Reduced motion: the cluster stays put while dragging; the dots show where it will go.
+    // Reduced motion: the cluster stays put while dragging and changes (with the fade) on release.
     if (!reduced) setPos(motion.current.dragPos);
   };
   const end = (e: PointerEvent<HTMLDivElement>, cancelled: boolean) => {
@@ -458,7 +482,7 @@ export function Cluster({
   const set = d.set;
 
   return (
-    <section className="cluster panel" aria-label="Instrument cluster" data-layout={showIndex} data-target={target} data-pos={pos.toFixed(4)}>
+    <section className="cluster panel" aria-label="Instrument cluster" data-layout={showIndex} data-target={target} data-pos={pos.toFixed(4)} data-motion={reduced ? 'reduced' : 'full'}>
       <div
         className="cluster__stage"
         ref={stageRef}

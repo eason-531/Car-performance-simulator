@@ -3317,12 +3317,20 @@ small {
   }
 }
 
+/*
+ * Reduce Motion: animations end at once and play once; no transitions at all. Transitions must be 0 s, not 1 ms:
+ * every element's transition-property is 'all' unless set, so a 1 ms duration turned every style change into a
+ * transition, and WebKit (iPad Safari, Chrome on iPad, WebKitGTK) then painted the cluster's SVG text at its old
+ * size until some later style change. An infinite animation shortened to 1 ms (the shift-light flash) would strobe.
+ */
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
   *::after {
     animation-duration: 1ms !important;
-    transition-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0s !important;
+    transition-delay: 0s !important;
   }
 }
 
