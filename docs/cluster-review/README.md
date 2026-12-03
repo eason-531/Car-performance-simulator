@@ -6,6 +6,9 @@ production build of the same source (`00a9610`; `77b2f61` only removes a trailin
 Follow-up (December 1 preview regressions: needle/fill agreement, angular-layout labels, adaptive-cruise lane view):
 [dashboard-fixes/README.md](dashboard-fixes/README.md).
 
+Follow-up (December 3 iPad recording: layout changes without the morph, Reduce Motion path, stale text and flash in
+WebKit): [ipad-morph/README.md](ipad-morph/README.md).
+
 ## Device coverage
 
 | | Covered here | Not covered here |
