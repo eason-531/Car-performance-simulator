@@ -1,7 +1,9 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type PointerEvent, type ReactNode } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type PointerEvent, type ReactNode } from 'react';
 import type { LeadView, TrafficCarView } from '../../assist/liveDrive';
 import { STATUS } from '../../lib/colors';
-import { H, W, pointAt, subPath } from './geometry';
+import { H, W, pointAt, subPath, valuePath } from './geometry';
+import { fitText, needleLength, placeLabels } from './labels';
+import { LANE_RANGE_M, laneScene, renderLaneCanvas, type LaneScene } from './laneView';
 import { LAYOUT_COUNT, layoutAt, type Box, type LayoutGeo, type ScaleGeo, type Spot } from './layouts';
 import { beginDrag, createMotion, dragTo, goTo, jump, mod, release, sample, settle, step, type MotionState } from './motion';
 
@@ -50,6 +52,8 @@ export interface ClusterData {
     policy: string;
     following: boolean;
     trafficOn: boolean;
+    /** Distance driven, m (moves the lane markings). */
+    distanceM: number;
   };
   telemetry: readonly { label: string; value: string }[];
 }
@@ -70,6 +74,8 @@ function usePrefersReducedMotion(): boolean {
 
 const frac = (d: Pick<ScaleData, 'min' | 'max'>, v: number) => (Math.min(d.max, Math.max(d.min, v)) - d.min) / (d.max - d.min);
 const f1 = (v: number) => v.toFixed(1);
+/** Needle ends: two decimals, so a short needle's direction is not rounded by a few tenths of a degree. */
+const f2 = (v: number) => v.toFixed(2);
 
 type StaticScale = Pick<ScaleData, 'min' | 'max' | 'majorStep' | 'minorPerMajor' | 'zones' | 'format'>;
 
@@ -80,6 +86,8 @@ const ScaleStaticMemo = memo(function ScaleStatic({ g, min, max, majorStep, mino
   const nodes: ReactNode[] = [];
   const majors = Math.round((d.max - d.min) / d.majorStep);
   const side = g.side;
+  // Labels at their ticks; secondary labels fade where the geometry would crowd them (see labels.ts).
+  const labels = g.labelOpacity > 0.02 ? placeLabels(g, d) : [];
   for (let i = 0; i <= majors; i++) {
     const v = d.min + i * d.majorStep;
     const p = pointAt(g.pts, frac(d, v));
@@ -91,10 +99,12 @@ const ScaleStaticMemo = memo(function ScaleStatic({ g, min, max, majorStep, mino
         <line key={`M${i}`} x1={f1(p.x + nx * g.tickOffset)} y1={f1(p.y + ny * g.tickOffset)} x2={f1(p.x + nx * (g.tickOffset + g.tick))} y2={f1(p.y + ny * (g.tickOffset + g.tick))} className="cluster__tick cluster__tick--major" style={zone ? { stroke: zone.color } : undefined} />,
       );
     }
-    if (g.labelOpacity > 0.02) {
+    const l = labels[i];
+    const op = l ? g.labelOpacity * l.opacity : 0;
+    if (op > 0.02) {
       nodes.push(
-        <text key={`L${i}`} x={f1(p.x + nx * g.label)} y={f1(p.y + ny * g.label)} fontSize={f1(g.labelSize)} opacity={g.labelOpacity} className="cluster__ticklabel" textAnchor="middle" dominantBaseline="central" style={zone ? { fill: zone.color } : undefined}>
-          {d.format(v)}
+        <text key={`L${i}`} x={f1(l.x)} y={f1(l.y)} fontSize={f1(g.labelSize)} opacity={op.toFixed(3)} className="cluster__ticklabel" textAnchor="middle" dominantBaseline="central" style={zone ? { fill: zone.color } : undefined}>
+          {l.text}
         </text>,
       );
     }
@@ -122,7 +132,12 @@ function ScaleStatic({ g, d }: { g: ScaleGeo; d: ScaleData }) {
   return <ScaleStaticMemo g={g} min={d.min} max={d.max} majorStep={d.majorStep} minorPerMajor={d.minorPerMajor} zones={d.zones} format={d.format} />;
 }
 
-/** The live parts of a scale: value fill and needle. */
+/**
+ * The live parts of a scale: value fill and needle (or bar marker), both from
+ * the one displayed value. The fill is butt-capped and its end is cut along the
+ * needle's own line (the smooth normal at the value), so the two meet exactly
+ * on every layout, through bends and mid-transition.
+ */
 function ScaleLive({ g, d, color }: { g: ScaleGeo; d: ScaleData; color: string }) {
   if (g.opacity < 0.01) return null;
   const f = frac(d, d.value);
@@ -131,14 +146,16 @@ function ScaleLive({ g, d, color }: { g: ScaleGeo; d: ScaleData; color: string }
   const ny = p.ny * g.side;
   const tx = p.x + nx * g.needleInset;
   const ty = p.y + ny * g.needleInset;
-  const bx = tx + nx * g.needleLen;
-  const by = ty + ny * g.needleLen;
+  // Never reaching the tick labels (see needleLength).
+  const len = needleLength(g, d);
+  const bx = tx + nx * len;
+  const by = ty + ny * len;
   return (
     <g opacity={g.opacity}>
-      <path d={subPath(g.pts, frac(d, d.origin ?? d.min), f)} className="cluster__value" strokeWidth={f1(g.value)} style={{ stroke: color }} />
+      <path d={valuePath(g.pts, frac(d, d.origin ?? d.min), f)} className="cluster__value" strokeWidth={f1(g.value)} style={{ stroke: color }} />
       {g.needleOpacity > 0.01 && (
         <g opacity={g.needleOpacity}>
-          <line x1={f1(tx)} y1={f1(ty)} x2={f1(bx)} y2={f1(by)} className="cluster__needle" strokeWidth={f1(g.needleWidth)} />
+          <line x1={f2(tx)} y1={f2(ty)} x2={f2(bx)} y2={f2(by)} className="cluster__needle" strokeWidth={f1(g.needleWidth)} />
           {g.hub > 0.5 && <circle cx={f1(bx)} cy={f1(by)} r={f1(g.hub)} className="cluster__hub" />}
         </g>
       )}
@@ -146,10 +163,24 @@ function ScaleLive({ g, d, color }: { g: ScaleGeo; d: ScaleData; color: string }
   );
 }
 
-function T({ s, className = '', children, fill }: { s: Spot; className?: string; children: ReactNode; fill?: string }) {
+function T({ s, className = '', children, fill, em = 0.6 }: { s: Spot; className?: string; children: ReactNode; fill?: string; em?: number }) {
   if (s.opacity < 0.01) return null;
+  // Text that may be long (statuses, readouts) fits the layout's width for it: smaller, then on two lines.
+  const fit = typeof children === 'string' && s.w !== undefined ? fitText(children, s.size, s.w, em) : null;
+  const size = fit ? fit.size : s.size;
+  const style = fill ? { fill } : undefined;
+  if (fit && fit.lines.length > 1) {
+    return (
+      <text x={f1(s.x)} y={f1(s.y - 0.62 * size)} fontSize={f1(size)} opacity={s.opacity} textAnchor="middle" className={`cluster__text ${className}`} style={style}>
+        <tspan x={f1(s.x)}>{fit.lines[0]}</tspan>
+        <tspan x={f1(s.x)} dy={f1(1.18 * size)}>
+          {fit.lines[1]}
+        </tspan>
+      </text>
+    );
+  }
   return (
-    <text x={f1(s.x)} y={f1(s.y)} fontSize={f1(s.size)} opacity={s.opacity} textAnchor="middle" className={`cluster__text ${className}`} style={fill ? { fill } : undefined}>
+    <text x={f1(s.x)} y={f1(s.y)} fontSize={f1(size)} opacity={s.opacity} textAnchor="middle" className={`cluster__text ${className}`} style={style}>
       {children}
     </text>
   );
@@ -192,72 +223,45 @@ function ShiftRow({ s, shift }: { s: Spot; shift: ClusterData['shift'] }) {
   );
 }
 
-/** Lane and lead-car view: the player's lane ahead in perspective, the lead, the selected target and the measured gap. */
-function LaneView({ b, acc, color }: { b: Box; acc: ClusterData['acc']; color: string }) {
+/** The lane view's canvas keeps the last painted scene, so browser checks can compare it with the simulation. */
+export type LaneCanvasElement = HTMLCanvasElement & { laneScene?: LaneScene | null };
+
+const IS_JSDOM = typeof navigator !== 'undefined' && /jsdom/i.test(navigator.userAgent);
+
+/**
+ * Lane and lead-car view (adaptive cruise layout): the road ahead in
+ * perspective with every car, the lead, the measured gap and the selected
+ * target, painted on a canvas from one scene each frame (see laneView.ts). The
+ * canvas covers the stage and uses the drawing's coordinates, so it follows the
+ * lane box through layout transitions without being resized.
+ */
+function LaneCanvas({ b, acc, color }: { b: Box; acc: ClusterData['acc']; color: string }) {
+  const ref = useRef<LaneCanvasElement>(null);
+  const painted = useRef(false);
+  const visible = b.opacity >= 0.01;
+  const scene = visible ? laneScene(b, { lat: acc.lat, cars: acc.cars, lead: acc.lead, targetM: acc.targetM, following: acc.following, distanceM: acc.distanceM }) : null;
+  useLayoutEffect(() => {
+    const canvas = ref.current;
+    if (!canvas) return;
+    canvas.laneScene = scene;
+    if (IS_JSDOM || (!scene && !painted.current)) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    painted.current = renderLaneCanvas(canvas, ctx, scene, color, b.opacity, Math.min(3, window.devicePixelRatio || 1), W, H);
+  });
+  return <canvas ref={ref} className="cluster__lane" aria-hidden="true" />;
+}
+
+/** The lane view's text: no lead, traffic off, or a lead beyond the drawn road. */
+function LaneNote({ b, acc }: { b: Box; acc: ClusterData['acc'] }) {
   if (b.opacity < 0.01) return null;
-  const top = b.y - b.h / 2 + 30;
-  const bottom = b.y + b.h / 2 - 34;
-  // Mild perspective: near gaps get room, far ones compress towards the horizon.
-  const DMAX = 130;
-  const z = (d: number) => Math.pow(Math.min(1, Math.max(0, d) / DMAX), 0.75);
-  const y = (d: number) => bottom - (bottom - top) * z(d);
-  const laneW = b.w / 3.1;
-  const sc = (d: number) => 1 - 0.78 * z(d);
-  const x = (lat: number, d: number) => b.x + (lat - acc.lat) * laneW * sc(d);
-  const lines: ReactNode[] = [];
-  for (const edge of [-0.5, 0.5, 1.5, 2.5]) {
-    const outer = edge === -0.5 || edge === 2.5;
-    lines.push(<line key={edge} x1={f1(x(edge, 0))} y1={f1(y(0))} x2={f1(x(edge, DMAX))} y2={f1(y(DMAX))} className={outer ? 'cluster__lane-edge' : 'cluster__lane-line'} />);
-  }
-  const lane = Math.round(acc.lat);
   const lead = acc.lead;
-  const car = (lat: number, d: number, cls: string, key: string | number, fill?: string) => {
-    const s = sc(d);
-    const w = laneW * 0.56 * s;
-    const h = 34 * s;
-    return <rect key={key} x={f1(x(lat, d) - w / 2)} y={f1(y(d) - h)} width={f1(w)} height={f1(h)} rx={f1(6 * s)} className={cls} style={fill ? { fill } : undefined} />;
-  };
-  const others = acc.cars.filter((c) => !c.isLead && c.dx - c.lengthM > 0 && c.dx - c.lengthM < DMAX);
-  const tY = y(acc.targetM);
-  const ownTop = y(0);
+  const text = !lead ? (acc.trafficOn ? 'Lane clear' : 'Traffic off') : lead.gapM >= LANE_RANGE_M ? `Lead ${Math.round(lead.gapM)} m ahead` : null;
+  if (!text) return null;
   return (
-    <g opacity={b.opacity}>
-      <defs>
-        <clipPath id="cluster-lane-clip">
-          <rect x={f1(b.x - b.w / 2)} y={f1(b.y - b.h / 2)} width={f1(b.w)} height={f1(b.h)} />
-        </clipPath>
-      </defs>
-      <g clipPath="url(#cluster-lane-clip)">
-        <path d={`M${f1(x(lane - 0.5, 0))} ${f1(y(0))}L${f1(x(lane - 0.5, DMAX))} ${f1(y(DMAX))}L${f1(x(lane + 0.5, DMAX))} ${f1(y(DMAX))}L${f1(x(lane + 0.5, 0))} ${f1(y(0))}Z`} className="cluster__lane-own" />
-        {lines}
-        {others.map((c) => car(c.lat, c.dx - c.lengthM, 'cluster__car cluster__car--other', c.id))}
-        {lead && lead.gapM > 0 && (
-          <path
-            d={`M${f1(x(acc.lat - 0.28, 0))} ${f1(ownTop)}L${f1(x(acc.lat - 0.28, Math.min(lead.gapM, DMAX)))} ${f1(y(Math.min(lead.gapM, DMAX)))}L${f1(x(acc.lat + 0.28, Math.min(lead.gapM, DMAX)))} ${f1(y(Math.min(lead.gapM, DMAX)))}L${f1(x(acc.lat + 0.28, 0))} ${f1(ownTop)}Z`}
-            className={`cluster__gap-band ${lead.gapM < acc.targetM * 0.8 ? 'is-short' : ''}`}
-          />
-        )}
-        {acc.targetM <= DMAX && (
-          <g className={`cluster__target ${acc.following ? 'is-active' : ''}`}>
-            <line x1={f1(x(acc.lat - 0.5, acc.targetM))} y1={f1(tY)} x2={f1(x(acc.lat + 0.5, acc.targetM))} y2={f1(tY)} />
-            <line x1={f1(x(acc.lat - 0.5, acc.targetM))} y1={f1(tY - 6)} x2={f1(x(acc.lat - 0.5, acc.targetM))} y2={f1(tY + 6)} />
-            <line x1={f1(x(acc.lat + 0.5, acc.targetM))} y1={f1(tY - 6)} x2={f1(x(acc.lat + 0.5, acc.targetM))} y2={f1(tY + 6)} />
-          </g>
-        )}
-        {lead && lead.gapM > -2 && lead.gapM < DMAX && car(acc.cars.find((c) => c.isLead)?.lat ?? acc.lat, Math.max(0, lead.gapM), `cluster__car cluster__car--lead ${lead.cutIn ? 'is-cutin' : ''}`, 'lead')}
-        {car(acc.lat, -3, 'cluster__car cluster__car--own', 'own', color)}
-      </g>
-      {!lead && (
-        <text x={f1(b.x)} y={f1(top - 12)} textAnchor="middle" className="cluster__lane-note" fontSize={15}>
-          {acc.trafficOn ? 'Lane clear' : 'Traffic off'}
-        </text>
-      )}
-      {lead && lead.gapM >= DMAX && (
-        <text x={f1(b.x)} y={f1(top - 12)} textAnchor="middle" className="cluster__lane-note" fontSize={15}>
-          Lead {Math.round(lead.gapM)} m ahead
-        </text>
-      )}
-    </g>
+    <text x={f1(b.x)} y={f1(b.y - b.h / 2 + 18)} opacity={b.opacity} textAnchor="middle" className="cluster__lane-note" fontSize={15}>
+      {text}
+    </text>
   );
 }
 
@@ -470,9 +474,12 @@ export function Cluster({
         onClickCapture={onClickCapture}
         style={fade < 1 ? { opacity: fade } : undefined}
       >
-        <svg viewBox={`0 0 ${W} ${H}`} className="cluster__svg" aria-hidden="true">
+        <svg viewBox={`0 0 ${W} ${H}`} className="cluster__svg cluster__svg--back" aria-hidden="true">
           {g.screen.opacity > 0.01 && <rect x={f1(g.screen.x - g.screen.w / 2)} y={f1(g.screen.y - g.screen.h / 2)} width={f1(g.screen.w)} height={f1(g.screen.h)} rx={f1(g.screen.r)} opacity={g.screen.opacity} className="cluster__screen" />}
-          <LaneView b={g.lane} acc={d.acc} color={d.color} />
+        </svg>
+        <LaneCanvas b={g.lane} acc={d.acc} color={d.color} />
+        <svg viewBox={`0 0 ${W} ${H}`} className="cluster__svg" aria-hidden="true">
+          <LaneNote b={g.lane} acc={d.acc} />
           <ScaleStatic g={g.speed} d={d.speed} />
           <ScaleStatic g={g.drive} d={d.drive} />
           <ScaleStatic g={g.aux} d={d.aux} />
@@ -500,7 +507,7 @@ export function Cluster({
           <T s={t.aux} className="cluster__sub">
             {d.aux.text}
           </T>
-          <T s={t.assist} className="cluster__assist" fill={TONE[d.assist.tone]}>
+          <T s={t.assist} className="cluster__assist" fill={TONE[d.assist.tone]} em={0.68}>
             {d.assist.text}
           </T>
           <T s={t.setLabel} className="cluster__set-label">

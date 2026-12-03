@@ -3,6 +3,7 @@ import { CATALOG, OWNER_IDS, canonicalId, findEntry, isPlayable } from '../data/
 import type { TimingBasis } from '../physics/metrics';
 import type { LaunchTechnique } from '../physics/runners';
 import type { ShiftMode } from '../physics/types';
+import { DRIVE_MODES, type DriveMode } from '../physics/gearbox';
 import { findVehicle } from '../data/vehicles';
 import { sanitizeTuning, type TuningConfig } from '../tuning/tuning';
 import { readJson, type KeyValueStore } from './kv';
@@ -23,6 +24,8 @@ export interface AppSettings {
   /** Sparse: only cars the user has tuned. Missing = stock. */
   tunings: Record<string, TuningConfig>;
   shiftMode: ShiftMode;
+  /** Drive mode for every car: Normal (economy gear choice) or Sport (holds gears). */
+  driveMode: DriveMode;
   launch: LaunchTechnique;
   /** Catalog ids the user starred (the owner's cars are always in My Garage). */
   favorites: string[];
@@ -42,6 +45,7 @@ export function defaultSettings(): AppSettings {
     activeVehicleId: OWNER_IDS[0],
     tunings: {},
     shiftMode: 'auto',
+    driveMode: 'normal',
     launch: 'brake-boost',
     favorites: [],
     dragLanes: [
@@ -78,6 +82,7 @@ export function sanitizeSettings(raw: unknown): AppSettings {
     activeVehicleId: typeof r.activeVehicleId === 'string' && isPlayable(r.activeVehicleId) ? canonicalId(r.activeVehicleId) : d.activeVehicleId,
     tunings,
     shiftMode: r.shiftMode === 'manual' ? 'manual' : 'auto',
+    driveMode: DRIVE_MODES.includes(r.driveMode as DriveMode) ? (r.driveMode as DriveMode) : d.driveMode,
     launch: r.launch === 'standard' ? 'standard' : 'brake-boost',
     favorites: Array.isArray(r.favorites)
       ? [...new Set(r.favorites.filter((id): id is string => typeof id === 'string' && !!findEntry(id)).map(canonicalId))]

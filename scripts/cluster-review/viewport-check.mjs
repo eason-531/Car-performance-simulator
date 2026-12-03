@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Live Drive layout check on the production build (Chromium, headless, touch enabled):
- * every cluster layout, Auto Drive off and on, on a paddle-equipped car (Lexus IS 200t), at
+ * every cluster layout, Auto Drive off and on, on a paddle-equipped car (Lexus IS 200t by default; --car), at
  *   1024×768 and 1133×744 landscape (iPad sizes), 768×1024 and 744×1133 portrait, 1280×800 and 1440×900 desktop.
  * Checks: both shift paddles fully inside the viewport without scrolling and hit-testable at their centre
  * (nothing covers them); the cluster drawing's size and the smallest visible cluster text in CSS px; no
@@ -9,7 +9,7 @@
  * swipe on the cluster switches layout; a vertical touch drag on it scrolls the page instead (portrait).
  * Screenshots of each viewport go to --shots (optional).
  *
- *   npm run build && node scripts/cluster-review/viewport-check.mjs [--out <file.json>] [--shots <dir>]
+ *   npm run build && node scripts/cluster-review/viewport-check.mjs [--out <file.json>] [--shots <dir>] [--car <id>] [--port <n>]
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -20,8 +20,10 @@ const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, '../..');
 const args = Object.fromEntries(process.argv.slice(2).reduce((acc, a, i, all) => (a.startsWith('--') ? [...acc, [a.slice(2), all[i + 1]]] : acc), []));
 const { preview } = await import(join(root, 'node_modules/vite/dist/node/index.js'));
-const server = await preview({ root, logLevel: 'error', preview: { port: 4197, strictPort: true } });
-const URL = 'http://localhost:4197/#/drive';
+const port = Number(args.port ?? 4197);
+const server = await preview({ root, logLevel: 'error', preview: { port, strictPort: true } });
+const URL = `http://localhost:${port}/#/drive`;
+const CAR = args.car ?? 'lexus-is200t-2016-tw';
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
 const browser = await chromium.launch();
@@ -88,7 +90,7 @@ for (const [w, h] of VIEWPORTS) {
   const page = await ctx.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
-  await page.addInitScript(() => localStorage.setItem('cps:v1:settings', JSON.stringify({ activeVehicleId: 'lexus-is200t-2016-tw', clusterLayout: 0 })));
+  await page.addInitScript((car) => localStorage.setItem('cps:v1:settings', JSON.stringify({ activeVehicleId: car, clusterLayout: 0 })), CAR);
   await page.goto(URL);
   await page.waitForSelector('.cluster__stage');
   await page.selectOption('select[aria-label="Traffic"]', 'cut-in');
@@ -153,7 +155,7 @@ for (const r of results) {
 }
 const out = resolve(args.out ?? join(here, 'out/viewport-check.json'));
 mkdirSync(dirname(out), { recursive: true });
-writeFileSync(out, JSON.stringify({ browser: 'Chromium (Playwright, headless, touch enabled)', failures, results }, null, 2));
+writeFileSync(out, JSON.stringify({ browser: 'Chromium (Playwright, headless, touch enabled)', car: CAR, failures, results }, null, 2));
 console.log(lines.join('\n'));
 console.log(failures ? `${failures} FAILED` : 'all passed');
 process.exit(failures ? 1 : 0);

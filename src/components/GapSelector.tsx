@@ -1,4 +1,4 @@
-import { GAP_PRESETS, policyText, type AccGapSettings, type GapChoice, type ResolvedGap } from '../assist/accGap';
+import { GAP_PRESETS, fmtGapS, policyText, type AccGapSettings, type GapChoice, type ResolvedGap } from '../assist/accGap';
 
 /** Four bars, the first `lit` of them on (the usual following-distance symbol). */
 export function GapBars({ lit, size = 'md' }: { lit: number; size?: 'sm' | 'md' }) {
@@ -72,13 +72,13 @@ export function GapSelector({
           type="button"
           className={chip('custom')}
           aria-pressed={settings.choice === 'custom'}
-          aria-label={`Following gap: custom, ${custom.mode === 'time' ? `${custom.timeS.toFixed(1)} s` : `${custom.distanceM} m`}`}
+          aria-label={`Following gap: custom, ${custom.mode === 'time' ? `${fmtGapS(custom.timeS)} s` : `${custom.distanceM} m`}`}
           title="Your saved custom gap (change it on the ACC page)"
           tabIndex={tab}
           onClick={() => onChange('custom')}
         >
           <span className="gap-sel__name">Custom</span>
-          <span className="gap-sel__value">{custom.mode === 'time' ? `${custom.timeS.toFixed(1)} s` : `${custom.distanceM} m`}</span>
+          <span className="gap-sel__value">{custom.mode === 'time' ? `${fmtGapS(custom.timeS)} s` : `${custom.distanceM} m`}</span>
         </button>
       ) : (
         <a className="gap-sel__chip gap-sel__chip--link" href="#/acc" tabIndex={tab} aria-label="Set up a custom following gap on the ACC page" title="Enter your own time gap or distance on the ACC page">

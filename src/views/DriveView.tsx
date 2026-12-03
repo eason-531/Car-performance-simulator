@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { PowertrainSound, SoundButton } from '../audio/PowertrainAudio';
-import { policyText, resolveGap, type GapChoice } from '../assist/accGap';
+import { fmtGapS, policyText, resolveGap, type GapChoice } from '../assist/accGap';
 import { defaultGapFor } from '../assist/factoryAcc';
 import type { AutoDriveView, CruiseView, DisengageReason, TrafficView } from '../assist/liveDrive';
 import { Cluster, type ClusterData, type ClusterLight } from '../components/cluster/Cluster';
@@ -55,7 +55,8 @@ export function DriveView() {
   const gapDefault = useMemo(() => defaultGapFor(spec.id), [spec.id]);
   const gapSettings = app.settings.accGap;
   const gap = resolveGap(gapSettings, gapDefault);
-  const { snapshot: s, setPedal, releaseInputs, shift, boost, reset, runSamples, toggleAutoDrive, setTraffic, setSeed, setRoad, changeLane, cruise } = useDriveSimulation(vehicle, mode, virtual, onLate, gap.policy);
+  const driveMode = app.settings.driveMode;
+  const { snapshot: s, setPedal, releaseInputs, shift, boost, reset, runSamples, toggleAutoDrive, setTraffic, setSeed, setRoad, changeLane, cruise } = useDriveSimulation(vehicle, mode, virtual, onLate, gap.policy, driveMode);
   const chooseGap = useCallback((choice: GapChoice) => app.setAccGap({ ...gapSettings, choice }), [app, gapSettings]);
   const color = seriesColor(spec.colorSlot ?? 0);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -252,7 +253,8 @@ export function DriveView() {
         describeTuning(spec, app.tuningFor(spec.id)) +
         (virtual ? ` · ${vs.label}` : '') +
         (s.autoDrive.usedThisRun ? ' · Auto Drive' : '') +
-        (s.autoDrive.cruiseUsedThisRun ? ' · Cruise' : ''),
+        (s.autoDrive.cruiseUsedThisRun ? ' · Cruise' : '') +
+        (driveMode === 'sport' ? ' · Sport' : ''),
       tuning: app.tuningFor(spec.id),
       launch: 'driver',
       powerPs: dyno.peakPowerPs,
@@ -298,7 +300,8 @@ export function DriveView() {
     drive: driveScale,
     aux: auxScale,
     gear: {
-      mode: ev && !virtual ? 'EV' : continuous ? 'e-CVT' : mode === 'auto' ? 'D' : 'M',
+      // S: the automatic in Sport (cars with gears; an electric or continuous drive shows its own state).
+      mode: ev && !virtual ? 'EV' : continuous ? 'e-CVT' : mode === 'auto' ? (driveMode === 'sport' && !vehicle.transmission.cvt ? 'S' : 'D') : 'M',
       // A continuous e-CVT or a single-speed drive has no step to show: the selector position instead.
       value: continuous || singleSpeed ? 'D' : String(s.gear),
       shifting: s.shifting,
@@ -320,6 +323,7 @@ export function DriveView() {
       policy: `${policyText(auto.gap.policy)}${gap.bars ? ` · ${gap.label}` : gap.choice === 'custom' ? ' · custom' : ' · default'}`,
       following: auto.engaged && !!lead,
       trafficOn: s.traffic.mode !== 'off',
+      distanceM: s.distanceM,
     },
     telemetry: [
       { label: ev ? (virtual ? 'Power' : 'Motor') : 'Boost', value: ev ? (virtual ? powerText : rpmText) : boostText },
@@ -378,6 +382,18 @@ export function DriveView() {
               ]}
             />
           )}
+          {/* One drive mode for every car (saved): for now it changes how the automatic picks gears. */}
+          <div className="drive__mode" title="Drive mode for every car. Normal: the automatic runs in the highest gear that holds a steady speed with power in reserve (economy). Sport: it holds lower gears and higher revs. Full throttle and kickdown are the same in both.">
+            <Segmented
+              ariaLabel="Drive mode"
+              value={driveMode}
+              onChange={app.setDriveMode}
+              options={[
+                { value: 'normal', label: 'Normal' },
+                { value: 'sport', label: 'Sport' },
+              ]}
+            />
+          </div>
           <Button icon="reset" onClick={reset}>
             Reset
           </Button>
@@ -518,7 +534,7 @@ function trafficText(t: TrafficView): string {
 
 /** One-line status for the HUD under the road: Auto Drive or cruise state, the lead and the traffic setting. */
 function autoDriveStatus(a: AutoDriveView, c: CruiseView, t: TrafficView): { tone: 'off' | 'good' | 'warning' | 'critical'; title: string; detail: string } {
-  const gapText = a.gap.policy.kind === 'time' ? `a ${a.gap.policy.timeGapS.toFixed(1)}-second gap` : `a ${Math.round(a.gap.policy.distanceM)} m gap`;
+  const gapText = a.gap.policy.kind === 'time' ? `a ${fmtGapS(a.gap.policy.timeGapS)}-second gap` : `a ${Math.round(a.gap.policy.distanceM)} m gap`;
   const pedals = a.brake > 0.005 ? `brake ${fmt(a.brake * 100)} %` : `throttle ${fmt(a.throttle * 100)} %`;
   if (!a.engaged && c.state === 'cruise') {
     return {
