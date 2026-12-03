@@ -55,6 +55,23 @@ APIs) and is designed for iPad Safari.
     one row under the road, and the traffic / road settings, the following-gap
     choice and the performance timer sit below the driving controls.
   - Automatic or manual shifting.
+  - **Drive mode: Normal or Sport** (one setting for every car, remembered;
+    Normal by default). For now it changes only how the automatic picks gears.
+    **Normal** behaves like a modern economy-minded automatic: holding a steady
+    speed that needs little power, it settles in the highest gear that keeps
+    the engine above about 1,150 rpm with at least half its torque in reserve
+    (a Cadillac CT5-V Blackwing cruises at 80 km/h in 9th at about 1,300 rpm),
+    and a part-throttle downshift must be asked for for 0.6 s, so it does not
+    hunt. **Sport** holds lower gears and keeps the engine above about
+    2,000 rpm (the same car runs 5th at about 2,850 rpm) and downshifts after
+    0.25 s. Full throttle and kickdown are identical in both, so benchmarks,
+    tests and drag runs do not change. The Ioniq 5 N's N e-Shift follows the
+    same rules; the Taycan's two-speed axle starts and cruises in 2nd in Normal
+    unless the pedal is pressed hard (as Porsche describes) and keeps the
+    earlier first-gear schedule in Sport. The cluster shows S instead of D in
+    Sport. Manual shifting, single-speed electric cars and CVTs are unaffected.
+    `docs/drive-modes/cruise-gears.md` lists every geared car's cruise gear and
+    engine speed at 50, 80 and 110 km/h before and in both modes.
   - A GPS-style performance timer records 0–100, 0–200 and ¼ mile while you drive.
   - **Auto Drive** (off by default): a simulator aid that works the accelerator
     and brake for you in any playable car. It holds 100 % throttle while the
@@ -245,8 +262,15 @@ headless tests run the same code.
   the rear, with its share capped.
 - **Gearbox.** Per-gear final drives and shift times with a torque dip and a
   ratio blend. The automatic shift schedule computes optimal full-throttle
-  upshift points and handles multi-gear kickdown and coasting downshifts. Manual
-  mode has over-rev protection and stall protection.
+  upshift points and handles multi-gear kickdown and coasting downshifts. At
+  part throttle it follows the drive mode: Normal upshifts early into the
+  highest gear whose predicted pedal (the same wheel torque in that gear, from
+  the engine's torque and friction curves) stays at or below 50 % with the
+  engine at or above max(1,150 rpm, 1.55 × idle), with 12 % rpm hysteresis
+  against its downshift line; Sport upshifts from about 3,200 rpm and keeps
+  2,000 rpm after an upshift. Part-throttle downshifts wait for the request to
+  hold (0.6 s Normal, 0.25 s Sport); kickdown and coasting downshifts do not.
+  Manual mode has over-rev protection and stall protection.
 - **Traction.** Tire μ by compound and width, with longitudinal weight transfer
   from CG height and wheelbase. Limits are modelled separately for RWD, FWD and
   AWD (the Haldex rear share is limited), with a traction-control slip margin.
@@ -642,6 +666,9 @@ Control with the boost link, MEDIUM or HIGH grip; at most one linked launch per 
 | `node scripts/cluster-review/gauge-check.mjs` | Needle and value fill against the displayed value on each layout, held or while swiping, at simulated refresh rates (after `npm run build`; `--root` compares another build) |
 | `node scripts/cluster-review/acc-lane-check.mjs` | Adaptive-cruise lane view against the road strip and the simulated cars by id (after `npm run build`) |
 | `node scripts/cluster-review/lane-clear-check.mjs` | The adaptive-cruise lane canvas is fully cleared when another layout is shown (pixels; phone and iPad sizes, DPR 1 and 2, reduced motion) (after `npm run build`) |
+| `CRUISE_REPORT=<file.json> npx vitest run src/physics/__tests__/cruiseReport.test.ts` | Cruise gear, engine speed and pedal of every geared car at 50/80/110 km/h in Normal and Sport; `node scripts/drive-modes/render-cruise-report.mjs <before.json> <after.json> docs/drive-modes/cruise-gears.md` writes the comparison |
+| `node scripts/drive-modes/browser-check.mjs` | Drive mode in the browser: Cadillac cruise at 80 km/h in Normal and Sport, then the setting after a reload and on other cars (after `npm run build`) |
+| `node scripts/cluster-review/acc-first-save-check.mjs` | ACC page on a fresh profile: the first custom gap typed is the one saved by mouse, touch and keyboard, and shown in Live Drive after a reload (after `npm run build`; `--root` checks another build) |
 | `node scripts/cluster-review/compare-captures.mjs` | Matched captures of every layout at a steady speed, for before/after comparisons (after `npm run build`) |
 
 ## Assumptions and limitations

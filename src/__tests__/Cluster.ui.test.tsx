@@ -181,6 +181,28 @@ describe('Live Drive instrument clusters (UI)', () => {
     expect(screen.getByLabelText('Rev limiter: off')).toBeTruthy();
   });
 
+  it('the drive mode is one saved setting for every car: Sport shows S on cars with gears, nothing changes on others', () => {
+    const store = createMemoryStore();
+    store.set(SETTINGS_KEY, JSON.stringify({ activeVehicleId: LEXUS, favorites: [TESLA] }));
+    const first = renderWith(store);
+    const modes = within(screen.getByRole('radiogroup', { name: 'Drive mode' }));
+    expect(modes.getByRole('radio', { name: 'Normal' }).getAttribute('aria-checked')).toBe('true');
+    expect(document.querySelector('.readout__mode')!.textContent).toBe('D');
+    fireEvent.click(modes.getByRole('radio', { name: 'Sport' }));
+    expect(saved(store).driveMode).toBe('sport');
+    expect(document.querySelector('.readout__mode')!.textContent).toBe('S');
+    // Another car: the same setting (an electric car shows its own state).
+    fireEvent.click(screen.getByRole('radio', { name: /Tesla/ }));
+    expect(within(screen.getByRole('radiogroup', { name: 'Drive mode' })).getByRole('radio', { name: 'Sport' }).getAttribute('aria-checked')).toBe('true');
+    expect(document.querySelector('.readout__mode')!.textContent).toBe('EV');
+    first.view.unmount();
+    // A reload keeps it, on every car.
+    store.set(SETTINGS_KEY, JSON.stringify({ ...saved(store), activeVehicleId: SKODA }));
+    renderWith(store);
+    expect(within(screen.getByRole('radiogroup', { name: 'Drive mode' })).getByRole('radio', { name: 'Sport' }).getAttribute('aria-checked')).toBe('true');
+    expect(document.querySelector('.readout__mode')!.textContent).toBe('S');
+  });
+
   it('driving keys keep working after using the cluster buttons (no key is taken over)', async () => {
     renderWith();
     fireEvent.click(screen.getByRole('button', { name: 'Next cluster layout' }));

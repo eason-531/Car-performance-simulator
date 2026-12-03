@@ -78,14 +78,21 @@ export function defaultAccGap(): AccGapSettings {
   return { choice: 'default', custom: null };
 }
 
-const round = (v: number, step: number) => Math.round(v / step) * step;
 const clampTo = (v: number, [lo, hi]: readonly [number, number]) => Math.min(hi, Math.max(lo, v));
 
-/** A typed number as a custom time gap: clamped to the range and rounded to 0.01 s (null if not a number). */
+/**
+ * Rounds half up on the decimal value as typed: 0.145 → 0.15 and 0.005 → 0.01 alike (dividing by 0.01 in
+ * binary floating point sees 0.145 as 14.4999…, so ties used to go either way).
+ */
+function roundDecimal(v: number, step: number): number {
+  return Math.round(Number((v / step).toPrecision(12))) * step;
+}
+
+/** A typed number as a custom time gap: clamped to the range and rounded (half up) to 0.01 s (null if not a number). */
 export function normaliseTime(v: number): number | null {
   if (!Number.isFinite(v)) return null;
   // `+ 0` turns −0 into 0.
-  return Number(clampTo(round(v, CUSTOM_TIME_RESOLUTION_S), CUSTOM_TIME_RANGE_S).toFixed(2)) + 0;
+  return Number(clampTo(roundDecimal(v, CUSTOM_TIME_RESOLUTION_S), CUSTOM_TIME_RANGE_S).toFixed(2)) + 0;
 }
 
 /** A time gap for display: "2.0", "0.3", "0.25" (two decimals only when the hundredths are set). */

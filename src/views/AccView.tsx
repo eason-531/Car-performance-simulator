@@ -85,9 +85,11 @@ export function AccView() {
   const commit = (select: boolean) => {
     const c = candidate();
     if (!c) return;
+    // Nothing saved yet: leaving the field keeps the typed number for "Use custom gap" (the button's click
+    // comes after the field's blur, and used to find the number already cleared).
+    if (!select && !settings.custom) return;
     setDraft(null);
     // Editing an unselected custom gap saves it without switching to it; "Use custom gap" selects it.
-    if (!select && !settings.custom) return;
     app.setAccGap({ choice: select ? 'custom' : settings.choice, custom: c });
   };
   const step = (dir: 1 | -1) => {

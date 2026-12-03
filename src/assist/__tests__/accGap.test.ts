@@ -89,6 +89,10 @@ describe('ACC gap settings: saved data, presets and the per-car default', () => 
     expect(Object.is(normaliseTime(-0.4), 0)).toBe(true);
     expect(sanitizeAccGap({ choice: 'custom', custom: { mode: 'time', timeS: 0.05, distanceM: 40 } }).custom!.timeS).toBe(0.05);
     expect([2, 0.3, 0.25, 0, 0.05, 1.5].map(fmtGapS)).toEqual(['2.0', '0.3', '0.25', '0.0', '0.05', '1.5']);
+    // Decimal ties round half up, whatever binary floating point makes of them (Codex: 0.145 used to give 0.14).
+    expect([0.005, 0.015, 0.145, 1.005, 2.675, 0.125, 4.995].map(normaliseTime)).toEqual([0.01, 0.02, 0.15, 1.01, 2.68, 0.13, 5]);
+    expect([0.1449, 0.1451, 0.0049, 1.0049, 2.6749].map(normaliseTime)).toEqual([0.14, 0.15, 0, 1, 2.67]);
+    expect([0.14, 0.25, 3.33, 5].map(normaliseTime)).toEqual([0.14, 0.25, 3.33, 5]);
     expect(normaliseTime(Number.NaN)).toBeNull();
     expect(normaliseDistance(42.6)).toBe(43);
     expect(normaliseDistance(999)).toBe(CUSTOM_DISTANCE_RANGE_M[1]);

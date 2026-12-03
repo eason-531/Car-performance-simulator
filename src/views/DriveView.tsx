@@ -55,7 +55,8 @@ export function DriveView() {
   const gapDefault = useMemo(() => defaultGapFor(spec.id), [spec.id]);
   const gapSettings = app.settings.accGap;
   const gap = resolveGap(gapSettings, gapDefault);
-  const { snapshot: s, setPedal, releaseInputs, shift, boost, reset, runSamples, toggleAutoDrive, setTraffic, setSeed, setRoad, changeLane, cruise } = useDriveSimulation(vehicle, mode, virtual, onLate, gap.policy);
+  const driveMode = app.settings.driveMode;
+  const { snapshot: s, setPedal, releaseInputs, shift, boost, reset, runSamples, toggleAutoDrive, setTraffic, setSeed, setRoad, changeLane, cruise } = useDriveSimulation(vehicle, mode, virtual, onLate, gap.policy, driveMode);
   const chooseGap = useCallback((choice: GapChoice) => app.setAccGap({ ...gapSettings, choice }), [app, gapSettings]);
   const color = seriesColor(spec.colorSlot ?? 0);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -252,7 +253,8 @@ export function DriveView() {
         describeTuning(spec, app.tuningFor(spec.id)) +
         (virtual ? ` · ${vs.label}` : '') +
         (s.autoDrive.usedThisRun ? ' · Auto Drive' : '') +
-        (s.autoDrive.cruiseUsedThisRun ? ' · Cruise' : ''),
+        (s.autoDrive.cruiseUsedThisRun ? ' · Cruise' : '') +
+        (driveMode === 'sport' ? ' · Sport' : ''),
       tuning: app.tuningFor(spec.id),
       launch: 'driver',
       powerPs: dyno.peakPowerPs,
@@ -298,7 +300,8 @@ export function DriveView() {
     drive: driveScale,
     aux: auxScale,
     gear: {
-      mode: ev && !virtual ? 'EV' : continuous ? 'e-CVT' : mode === 'auto' ? 'D' : 'M',
+      // S: the automatic in Sport (cars with gears; an electric or continuous drive shows its own state).
+      mode: ev && !virtual ? 'EV' : continuous ? 'e-CVT' : mode === 'auto' ? (driveMode === 'sport' && !vehicle.transmission.cvt ? 'S' : 'D') : 'M',
       // A continuous e-CVT or a single-speed drive has no step to show: the selector position instead.
       value: continuous || singleSpeed ? 'D' : String(s.gear),
       shifting: s.shifting,
@@ -379,6 +382,18 @@ export function DriveView() {
               ]}
             />
           )}
+          {/* One drive mode for every car (saved): for now it changes how the automatic picks gears. */}
+          <div className="drive__mode" title="Drive mode for every car. Normal: the automatic runs in the highest gear that holds a steady speed with power in reserve (economy). Sport: it holds lower gears and higher revs. Full throttle and kickdown are the same in both.">
+            <Segmented
+              ariaLabel="Drive mode"
+              value={driveMode}
+              onChange={app.setDriveMode}
+              options={[
+                { value: 'normal', label: 'Normal' },
+                { value: 'sport', label: 'Sport' },
+              ]}
+            />
+          </div>
           <Button icon="reset" onClick={reset}>
             Reset
           </Button>

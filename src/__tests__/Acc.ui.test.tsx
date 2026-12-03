@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { App } from '../App';
 import { AppProvider } from '../state/AppState';
@@ -118,6 +118,35 @@ describe('ACC settings page (UI)', () => {
     expect(saved(store).accGap).toEqual(inactive);
     expect(choices().getByRole('radio', { name: /2 bars/ }).getAttribute('aria-checked')).toBe('true');
     expect(input().value).toBe('2.7');
+  });
+
+  it('a fresh profile: the first number typed is the one "Use custom gap" saves (focus moves to the button first)', () => {
+    // Codex P2: leaving the field (blur, as a mouse press, tap or Tab does before the click) cleared the typed
+    // number when no custom gap had been saved yet, and the click then saved the 1.8 s fallback.
+    for (const [mode, typed, expected] of [
+      ['time', '0.25', { mode: 'time', timeS: 0.25, distanceM: 40 }],
+      ['time', '0', { mode: 'time', timeS: 0, distanceM: 40 }],
+      ['distance', '63', { mode: 'distance', timeS: 1.8, distanceM: 63 }],
+    ] as const) {
+      const store = createMemoryStore();
+      store.set(SETTINGS_KEY, JSON.stringify({ activeVehicleId: LEXUS }));
+      const view = renderAt('#/acc', store);
+      if (mode === 'distance') fireEvent.click(screen.getByRole('radio', { name: 'Distance (m)' }));
+      act(() => input().focus());
+      fireEvent.change(input(), { target: { value: typed } });
+      const use = screen.getByRole('button', { name: 'Use custom gap' });
+      // The field loses focus first, and React applies that before the click (as in a browser).
+      act(() => use.focus());
+      expect(input().value).toBe(typed);
+      fireEvent.click(use);
+      expect(saved(store).accGap).toEqual({ choice: 'custom', custom: expected });
+      view.unmount();
+      // Through Live Drive and a reload.
+      renderAt('#/drive', store);
+      const label = mode === 'time' ? `${Number(typed).toFixed(typed === '0.25' ? 2 : 1)} s` : `${typed} m`;
+      expect(within(document.querySelector('.drive__lower')!).getByRole('button', { name: `Following gap: custom, ${label}` }).getAttribute('aria-pressed')).toBe('true');
+      cleanup();
+    }
   });
 
   it('time gaps below 0.5 s, to the hundredth, down to 0 s: entered, used and shown as typed', () => {
