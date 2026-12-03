@@ -309,6 +309,99 @@ describe('cluster switch with Reduce Motion on (accessible low-motion change)', 
     expect(snap().pos).toBe(1);
   });
 
+  it('switched on during a morph: the change lands on its target at once, with no further in-between frames', () => {
+    for (const [press, to, settings] of [
+      [() => button(NEXT).click(), 1, 'rendered'],
+      [() => dot(4).click(), 4, 'rendered'],
+      // The media query's event arrives, and an animation frame runs, before React renders the new setting.
+      [() => button(PREV).click(), 4, 'frame first'],
+    ] as const) {
+      cleanup();
+      reduce = false;
+      mqlListeners.clear();
+      const { changes } = mount(0);
+      act(press);
+      for (let i = 0; i < 8; i++) frame();
+      const mid = snap();
+      expect(fractional(mid)).toBe(true);
+      expect(mid.target).toBe(to);
+      reduce = true;
+      if (settings === 'frame first') {
+        // One task: the media query's event, then the pending animation frame, then React's render.
+        act(() => {
+          mqlListeners.forEach((l) => l());
+          now += 1000 / 60;
+          const cbs = [...queue.values()];
+          queue = new Map();
+          for (const cb of cbs) cb(now);
+        });
+      } else {
+        act(() => mqlListeners.forEach((l) => l()));
+      }
+      const first = snap();
+      expect(cluster().dataset.motion).toBe('reduced');
+      expect(fractional(first)).toBe(false);
+      expect(wrap(first.pos)).toBe(to);
+      expect(first.layout).toBe(to);
+      expect(first.opacity).toBeCloseTo(FADE_FROM, 5);
+      const frames = play();
+      expect(frames.filter(fractional)).toHaveLength(0);
+      expect(new Set(frames.map((f) => f.geometry)).size).toBe(1);
+      expect(frames.at(-1)!.opacity).toBe(1);
+      expect(queue.size).toBe(0);
+      // The selected dot and the saved choice agree with the layout shown.
+      expect(snap().target).toBe(to);
+      expect(dot(to).getAttribute('aria-current')).toBe('true');
+      expect(changes.at(-1)).toBe(to);
+      // And it stays reduced: the next press changes at once.
+      act(() => button(NEXT).click());
+      expect(fractional(snap())).toBe(false);
+      expect(snap().layout).toBe(wrap(to + 1));
+    }
+  });
+
+  it('switched on during a swipe: the cluster shows the layout it started from, stops following, and the release decides', () => {
+    // Outcomes: swiped on (next layout), brought back and held (no change), cancelled (no change).
+    for (const [xs, cancel, to] of [
+      [[540, 480, 420, 360, 300, 300, 300], false, 1],
+      [[540, 480, 540, 600, 600, 600, 600, 600, 600, 600], false, 0],
+      [[540, 480, 420, 360, 300], true, 0],
+    ] as const) {
+      cleanup();
+      reduce = false;
+      mqlListeners.clear();
+      const { changes } = mount(0);
+      fireEvent.pointerDown(stage(), { pointerId: 5, clientX: 600, clientY: 100, pointerType: 'touch', button: 0 });
+      for (const x of [580, 560, 540]) {
+        advance(16);
+        fireEvent.pointerMove(stage(), { pointerId: 5, clientX: x, clientY: 100, pointerType: 'touch' });
+        frame(0);
+      }
+      expect(fractional(snap())).toBe(true);
+      reduce = true;
+      act(() => mqlListeners.forEach((l) => l()));
+      expect(snap().pos).toBe(0);
+      expect(snap().opacity).toBeCloseTo(FADE_FROM, 5);
+      for (const x of xs) {
+        advance(16);
+        fireEvent.pointerMove(stage(), { pointerId: 5, clientX: x, clientY: 100, pointerType: 'touch' });
+        frame(0);
+        expect(snap().pos).toBe(0);
+      }
+      const x = xs.at(-1)!;
+      if (cancel) fireEvent.pointerCancel(stage(), { pointerId: 5, clientX: x, clientY: 100, pointerType: 'touch' });
+      else fireEvent.pointerUp(stage(), { pointerId: 5, clientX: x, clientY: 100, pointerType: 'touch' });
+      expect(snap().pos).toBe(to);
+      expect(snap().target).toBe(to);
+      if (to !== 0) expect(snap().opacity).toBeCloseTo(FADE_FROM, 5);
+      const frames = play();
+      expect(frames.filter(fractional)).toHaveLength(0);
+      expect(frames.at(-1)?.opacity ?? snap().opacity).toBe(1);
+      expect(dot(to).getAttribute('aria-current')).toBe('true');
+      expect(changes.at(-1) ?? 0).toBe(to);
+    }
+  });
+
   it("the page's reduced-motion CSS ends animations at once and creates no transitions", () => {
     const css = readFileSync(resolve(process.cwd(), 'src/styles/global.css'), 'utf8');
     const blocks = [...css.matchAll(/@media \(prefers-reduced-motion: reduce\) \{([\s\S]*?)\n\}/g)].map((m) => m[1]);

@@ -7,7 +7,7 @@
 ```yaml
 schema: claude-change-log/v1
 branch: claude/affectionate-bohr-jr15mz (from origin/claude/awesome-davinci-bkozgb a2ee9a1 = PR #19 head; log cleared per Rule 3; PR #19's own log stays on its branch)
-pr_base: claude/awesome-davinci-bkozgb (stacked: this -> PR #19 -> PR #18 -> main; #18 and #19 open/draft, unmerged); merge order #18, #19, this, or retarget
+pr_base: main (retargeted from claude/awesome-davinci-bkozgb at owner request 2026-12-03 "make it all together when I merge pr20": branch contains PR #18 f71494e + PR #19 a2ee9a1 + this work; merging #20 lands all three; #18/#19 then redundant (owner closes or GitHub marks #18 merged on a merge commit))
 scope: Live Drive cluster layout change on iPad (owner report + ScreenRecording_12-03-2026_10-07-42): PC morphs, iPad Safari/Chrome "switch styles without the full geometry animation", parked Skoda 0 km/h, all 5 layouts incl. ACC at 0:01.4-0:03.9, new layout near-instant, sometimes short fade
 cause_summary:
   recorded_ipad_path: Reduce Motion path (matchMedia('(prefers-reduced-motion: reduce)') true), not a broken morph; inferred from frames (stage-wide opacity 0.35 -> 1 linear ~150 ms after an instant layout change = Cluster.tsx reduced branch only: jump() + fade; nothing else sets stage opacity); NOT read on device
@@ -25,7 +25,9 @@ inputs:
   devices: no attached computer; no iPad; WebKitGTK 2.52.6 installed via apt (MiniBrowser + WebKitWebDriver, Xvfb :99) as desktop WebKit proxy; Chromium 158.0.8127.36 via preinstalled Playwright 1.63.0
 commits:
   - 24b1a68: src/components/cluster/Cluster.tsx, src/styles/global.css, src/components/cluster/__tests__/morph.ui.test.tsx (new), scripts/cluster-review/morph-check.mjs (new), docs/cluster-review/ipad-morph/{README.md draft, ipad-recording-frames.png}
-  - (this commit): Claude.md, docs/cluster-review/ipad-morph/README.md (complete), 4 before/after PNG, docs/cluster-review/README.md link
+  - 846f378: Claude.md, docs/cluster-review/ipad-morph/README.md (complete), 4 before/after PNG, docs/cluster-review/README.md link
+  - 2ed79d4 (Codex, not Claude): Codex.md review of 846f378 (P3 cluster_morph_keeps_moving_after_reduce_motion_enabled)
+  - (this commit): followup below (Codex.md P3 on this branch + PR #19 Codex.md P2/P3 carried here at owner request)
 changes:
   global.css: '@media (prefers-reduced-motion: reduce) *,*::before,*::after': animation-duration 1ms !important (kept), animation-iteration-count 1 !important (new), transition-duration 1ms -> 0s !important, transition-delay 0s !important (new); no transitionend/animationend listeners in src
   Cluster.tsx:
@@ -67,6 +69,29 @@ unavailable:
   - matchMedia('(prefers-reduced-motion: reduce)') on owner's iPad: not read; inferred true from recording
   - real finger on WebKit: WebKitGTK WebDriver touch actions -> mouse pointer events (pointerType mouse); touch path exercised only in Chromium emulation (pointerType touch) and jsdom
   - 120 Hz ProMotion: not available; refresh independence via jsdom 60 vs 120 Hz + spring closed form
-owner_decision: if Reduce Motion is on, the morph stays off by design (acceptance keeps low-motion switch); in-app override not implemented
-untouched: Codex.md (Codex clears it) open findings P2 taycan_rolling_full_throttle_kickdown_differs, P3 drive_mode_applies_before_logical_input_time; physics/controller/ACC unchanged
+owner_report_2026-12-03 (chat, after PR #20 opened): with iPad Reduce Motion still on, swiping "didn't work" (= low-motion switch); after turning Reduce Motion off the morph/swipe worked ("the reduce motion worked") -> cause confirmed by owner on device; browser (Safari/Chrome), deployed commit and Reduce-Motion-on appearance not reported
+owner_decision: if Reduce Motion is on, the morph stays off by design (acceptance keeps low-motion switch); in-app override offered, not requested, not implemented
+followup (owner: "fix everything mentioned in codex.md and make it all together when I merge pr20"):
+  scope: Codex.md@2ed79d4 P3 cluster_morph_keeps_moving_after_reduce_motion_enabled; PR #19 Codex.md@a2ee9a1 P2 taycan_rolling_full_throttle_kickdown_differs, P3 drive_mode_applies_before_logical_input_time; Codex.md itself untouched (Codex clears it)
+  P3_cluster_reduce_toggle:
+    cause: pending rAF `frame` kept sampling spring after reduce turned on (reduced only gated later apply() calls); reduced drag kept fractional dragPos on screen
+    Cluster.tsx: usePrefersReducedMotion returns [reduced, live ref]; ref set in MQL change listener before React renders; run() frame: if live ref && phase spring -> requestAnimationFrame(frame) without setPos (no travel; resumes if switched off before render); showAt(p, now) = setPos + setFade(FADE_FROM) + setFadeFrom(now) when p !== shown (reused by apply); useLayoutEffect on reduced false->true: spring -> cancel rAF, jump(m, m.target), showAt(target), report; drag -> showAt(dragBase) (release then decides via reduced apply: on -> next w/ fade, back -> unchanged, cancel -> unchanged); onPointerMove also checks live ref
+    tests (morph.ui.test.tsx +2, both fail on 24b1a68): in-flight morph arrow 0->1, dot 0->4, arrow prev with MQL event + rAF before React render (same act): first commit integer pos == target, opacity FADE_FROM, 0 fractional frames after, 1 geometry, queue empty, dot aria-current + onLayoutChange == target, next press instant; mid-swipe toggle: pos snaps to 0 dimmed, later moves keep 0, release after swipe on -> 1 faded, back+hold -> 0, pointercancel -> 0; dot + changes agree
+    browser: scripts/cluster-review/reduce-toggle-check.mjs (new; Chromium 158 prod build, emulateMedia reduce part-way, CDP touch): 24b1a68 4/4 FAIL fractional-after-reduced 33/53, 36/55, 26/80, 29/84; this tree 4/4 ok 0/53, 0/53, 0/72, 0/88; end layout/target/dot = intended; page errors 0
+  P2_taycan_kickdown:
+    cause: simulator.ts two-speed Normal 2->1 required timeSinceShift > 0.4; Sport none -> 100% pedal at 36 km/h 0.10 s after shift: Sport 2->1 step 0, Normal step 299
+    simulator.ts: Normal deep-pedal (>= TWO_SPEED_FIRST_PEDAL 0.8, speed < 0.6 x upshift speed) -> startShift(1) without cooldown; light-load rules unchanged (start in 2 below 0.8 pedal, back to 2 after 1 s < 0.45, Sport >0.5 first schedule)
+    tests (driveMode.test.ts +2): rollingFullThrottle(spec, mode, kmh, sinceShiftS): shared Normal drive-away pedal 0.4 to kmh, then mode, optional timeSinceShift seed, pedal 1; Taycan 36 km/h since 0.1/0.39/0.6/natural: gear 2, first shift '0: 2->1' both, shifts + trace (speed, gear, rpm every 50 ms) identical (fails on old: '299: 2->1'); all 85 playable cars 45 km/h since 0.1/natural 2.5 s: identical (4.3 s runtime)
+    stepped/CVT/virtual: no change needed (at pedal 1 every mode-dependent term collapses: upshiftRpm wot >= 0.9, minAfter >= 0.9, eco < ECO_MAX_PEDAL, downshiftRpm WOT, confirmDownshift >= 0.85 immediate; CVT none) -> confirmed by the all-cars test
+    unchanged: from-rest WOT identical trace test, cruise Taycan Normal 2 / Sport 1, cruise report test
+  P3_drive_mode_timing:
+    cause: useDriveSimulation render-time `loop.sim.driveMode = driveMode` (also shiftMode, setVirtualShift) -> applied before owed backlog steps
+    useDriveSimulation.ts: render-time writes removed; new loop gets driveMode + setVirtualShift(virtualShift) at creation (shiftMode via constructor) before first step; effects [shiftMode|driveMode|virtualShift, command] -> command(l => ...) = scheduler.command at performance.now() (immediate when no backlog, queued to logical time otherwise), as gap policy; DriveSnapshot + shiftMode, driveMode (in effect in sim)
+    tests: driveScheduler.test.ts +1: Lexus pedal 0.3, Sport at 132 s: continuous vs 120 s backlog + queued command: switch 132.000 vs 131.999 s, distance diff 0.027 m (< v x 1.5 ms), speed < 1e-3, gear 7 both; immediate write (old) switched at 17 s -> 3641.6 vs 2911.6 m, gear 6; useDriveSimulation.modes.test.tsx (new, renderHook, stubbed clock/rAF/timers): saved sport from first render (timeS 0), change w/o backlog immediate, new car keeps modes; 120 s backlog + rerender sport/manual + queued command refresh -> snapshot still normal/auto, timeS < 4; one frame drains -> sport/manual, timeS > 120 (fails with old render-time write: 'sport' vs 'normal')
+    docs: docs/drive-modes/README.md Taycan paragraph + "When a change applies" + checks list
+  verification_followup:
+    npm_run_check: PASS (Node 22.23.5): typecheck, lint, vitest 57 files passed + 2 skipped / 1702 tests passed + 2 skipped (+7: morph.ui 2, driveMode 2, driveScheduler 1, modes hook 2), vite build (pre-existing chunk-size warning)
+    git_diff_check: clean
+    browser_on_new_dist (Chromium 158): reduce-toggle-check 4/4; morph-check full 0/35 fail, reduced 0/35 fail; motion-check all passed (settle next 762-781, swipe 685-706, rapid 726-764, reversal 693-722, interrupted 735-773 ms); viewport-check 66/66 all passed
+    not_run: WebKitGTK for the toggle (GTK reduce setting not switchable mid-run here); native iPad (none)
 ```

@@ -83,6 +83,30 @@ shift-light flash (`led-flash`, 140 ms) shortened to 1 ms by the same rule becam
 - `src/components/cluster/__tests__/morph.ui.test.tsx`: the regression check (below).
 - `scripts/cluster-review/morph-check.mjs`: the browser check used for the matrix below.
 
+### Follow-up: Reduce Motion switched on during a change (Codex P3)
+
+Codex found that switching Reduce Motion on while a morph was running let that morph finish: the pending
+animation frame kept sampling the spring. Now the animation frame stops drawing in-between positions as soon as
+the media query reports the change. When the new setting renders, the change lands on its target at once,
+dimmed and then brightened like any low-motion change. The selected dot and the saved layout already point
+there. A swipe in progress shows the layout it started from and stops following the finger; its release decides
+as any low-motion swipe does (swiped on → next layout, brought back → unchanged, cancelled → unchanged).
+
+`scripts/cluster-review/reduce-toggle-check.mjs` (Chromium 158, production build, emulated
+`prefers-reduced-motion` switched on part-way, CDP touch for swipes). In-between frames drawn after the cluster
+reported `data-motion="reduced"`:
+
+| scenario | `24b1a68` | this branch |
+| --- | --- | --- |
+| next arrow, switched on ~150 ms in | 33 of 53 frames | 0 of 53 |
+| ACC dot from the first layout, ~150 ms in | 36 of 55 | 0 of 53 |
+| touch swipe, switched on mid-swipe, swiped on | 26 of 80 | 0 of 72 |
+| touch swipe, switched on mid-swipe, brought back | 29 of 84 | 0 of 88 |
+
+Every run ended on the intended layout, with the selected dot agreeing. `morph.ui.test.tsx` adds two tests for
+this: a morph (arrow, dot, and the media event arriving before React renders) and a swipe (on, back, cancelled).
+Both fail on `24b1a68`.
+
 ## Device coverage
 
 | | Reduce Motion off | Reduce Motion on |

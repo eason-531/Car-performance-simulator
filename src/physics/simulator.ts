@@ -647,9 +647,11 @@ export class VehicleSimulator {
       const up = twoSpeed.upshiftMs;
       if (this.driveMode === 'normal' && this.shiftMode === 'auto') {
         // Normal: second gear unless a deep pedal asks for first's thrust (Porsche: first gear is mainly used in
-        // Sport and Sport Plus; Normal uses first under a large accelerator input). Full throttle is unchanged.
+        // Sport and Sport Plus; Normal uses first under a large accelerator input). Full throttle is unchanged:
+        // a deep pedal takes first exactly when Sport does (no extra wait after a change), so a rolling kickdown
+        // is the same in both modes.
         if (s.speed < 0.8) s.gear = throttleCmd >= TWO_SPEED_FIRST_PEDAL ? 1 : 2;
-        else if (s.gear === 2 && throttleCmd >= TWO_SPEED_FIRST_PEDAL && s.speed < up * 0.6 && s.timeSinceShift > 0.4) this.startShift(1);
+        else if (s.gear === 2 && throttleCmd >= TWO_SPEED_FIRST_PEDAL && s.speed < up * 0.6) this.startShift(1);
         else if (s.gear === 1 && (s.speed >= up || (throttleCmd < TWO_SPEED_SECOND_PEDAL && s.timeSinceShift > 1))) this.startShift(2);
       } else if (s.speed < 0.8) s.gear = 1;
       else if (s.gear === 1 && s.speed >= up && this.shiftMode === 'auto') this.startShift(2);

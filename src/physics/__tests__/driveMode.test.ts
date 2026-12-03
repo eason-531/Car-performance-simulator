@@ -125,6 +125,50 @@ describe('drive modes: full throttle is the same in both', () => {
     }
   }, 120_000);
 
+  /**
+   * A rolling full-throttle request from a matched state: the same gentle drive-away (in Normal, so both runs share
+   * it), then the drive mode, an optional time since the last shift (inside or past the boxes' shift cooldowns),
+   * and the pedal to the floor. Returns the gear it was in, the shifts made (step: from→to) and a trace.
+   */
+  function rollingFullThrottle(spec: VehicleSpec, mode: DriveMode, kmh: number, sinceShiftS: number | null, seconds = 3) {
+    const s = new VehicleSimulator(sim(spec), 'auto');
+    for (let i = 0; i < 30 / FIXED_DT && s.state.speed < kmhToMs(kmh); i++) s.step(FIXED_DT, { throttle: 0.4, brake: 0 });
+    s.driveMode = mode;
+    if (sinceShiftS !== null) s.state.timeSinceShift = sinceShiftS;
+    const gear = s.state.gear;
+    const shifts: string[] = [];
+    const trace: number[] = [];
+    for (let i = 0; i < seconds / FIXED_DT; i++) {
+      s.step(FIXED_DT, { throttle: 1, brake: 0 });
+      if (s.state.shift && s.state.shift.elapsed <= FIXED_DT * 1.5) shifts.push(`${i}: ${s.state.shift.from}→${s.state.shift.to}`);
+      if (i % 50 === 0) trace.push(s.state.speed, s.state.gear, s.state.engineRpm);
+    }
+    return { gear, shifts, trace };
+  }
+
+  it('the Taycan’s two-speed axle: a rolling kickdown from second is the same in Normal and Sport, inside or past the shift cooldown', () => {
+    for (const since of [0.1, 0.39, 0.6, null]) {
+      const n = rollingFullThrottle(taycan, 'normal', 36, since);
+      const sp = rollingFullThrottle(taycan, 'sport', 36, since);
+      expect(n.gear, `since ${since}`).toBe(2);
+      // First gear at once in both (Codex P2: Normal used to wait until 0.4 s after the last shift).
+      expect(n.shifts[0], `since ${since}`).toBe('0: 2→1');
+      expect(sp.shifts, `since ${since}`).toEqual(n.shifts);
+      expect(sp.trace, `since ${since}`).toEqual(n.trace);
+    }
+  }, 60_000);
+
+  it(`every playable car (${PLAYABLE.length}): a rolling full-throttle request from a matched state is identical in Normal and Sport`, () => {
+    for (const spec of PLAYABLE) {
+      for (const since of [0.1, null]) {
+        const n = rollingFullThrottle(spec, 'normal', 45, since, 2.5);
+        const sp = rollingFullThrottle(spec, 'sport', 45, since, 2.5);
+        expect(sp.shifts, `${spec.id} since ${since}`).toEqual(n.shifts);
+        expect(sp.trace, `${spec.id} since ${since}`).toEqual(n.trace);
+      }
+    }
+  }, 240_000);
+
   it('a kickdown from an economy cruise is immediate (no part-throttle downshift on the way, no confirmation wait)', () => {
     const loop = new LiveDriveLoop(sim(lexus), 'auto');
     const s = loop.sim;

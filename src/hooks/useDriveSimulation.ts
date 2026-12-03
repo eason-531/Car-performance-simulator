@@ -57,6 +57,9 @@ export interface DriveSnapshot {
   /** Simulated stepped gearbox switched on but paused while a boost runs. */
   virtualSuspended: boolean;
   virtualShiftActive: boolean;
+  /** The gearbox settings in effect in the simulation (a change made while it catches up applies at its own time). */
+  shiftMode: ShiftMode;
+  driveMode: DriveMode;
   distanceM: number;
   /** Auto Hold is keeping the car stationary until the throttle is pressed. */
   autoHold: boolean;
@@ -121,6 +124,8 @@ function snapshotOf(loop: LiveDriveLoop): DriveSnapshot {
     launchPrimed: s.launchPrimed,
     virtualSuspended: sim.virtualShiftSuspended,
     virtualShiftActive: sim.virtualShift && !sim.virtualShiftSuspended,
+    shiftMode: sim.shiftMode,
+    driveMode: sim.driveMode,
     distanceM: s.distance,
     autoHold: loop.hold,
     timer: loop.timer.view,
@@ -193,13 +198,15 @@ export function useDriveSimulation(
       next.applied.throttle = prev.automated ? Math.min(prev.applied.throttle, driver.throttle) : prev.applied.throttle;
       next.applied.brake = prev.automated ? Math.min(prev.applied.brake, driver.brake) : prev.applied.brake;
     }
+    // A new session starts with the current (saved) gearbox settings before its first step. Later changes are
+    // commands at their logical time (see the effects below), not writes during render: a render can happen
+    // while the simulation still owes steps from before the change.
+    next.sim.driveMode = driveMode;
+    // Electric cars with a simulated stepped gearbox (e.g. N e-Shift): Live Drive only, off unless chosen.
+    next.sim.setVirtualShift(virtualShift);
     loopRef.current = next;
   }
   const loop = loopRef.current;
-  loop.sim.shiftMode = shiftMode;
-  loop.sim.driveMode = driveMode;
-  // Electric cars with a simulated stepped gearbox (e.g. N e-Shift): Live Drive only, off unless chosen.
-  loop.sim.setVirtualShift(virtualShift);
 
   const [snapshot, setSnapshot] = useState<DriveSnapshot>(() => snapshotOf(loop));
   const refresh = useCallback(() => setSnapshot(snapshotOf(loopRef.current!)), []);
@@ -394,6 +401,23 @@ export function useDriveSimulation(
   useEffect(() => {
     command((l) => l.setGapPolicy(gapRef.current));
   }, [gapKey, command]);
+
+  // Auto / Manual, Normal / Sport and the simulated gears change at their logical time too (Codex P3
+  // drive_mode_applies_before_logical_input_time): steps still owed from before keep the previous setting, so the
+  // gear history does not depend on how frames were delivered. No backlog: they apply at once, as before.
+  useEffect(() => {
+    command((l) => {
+      l.sim.shiftMode = shiftMode;
+    });
+  }, [shiftMode, command]);
+  useEffect(() => {
+    command((l) => {
+      l.sim.driveMode = driveMode;
+    });
+  }, [driveMode, command]);
+  useEffect(() => {
+    command((l) => l.sim.setVirtualShift(virtualShift));
+  }, [virtualShift, command]);
 
   return { snapshot, setPedal, releaseInputs, shift, boost, reset, runSamples, setAutoDrive, toggleAutoDrive, setTraffic, setSeed, setRoad, changeLane, cruise };
 }

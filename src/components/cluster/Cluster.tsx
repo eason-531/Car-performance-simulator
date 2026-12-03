@@ -64,18 +64,24 @@ const TONE: Record<ClusterData['assist']['tone'], string> = { off: 'var(--text-m
  * The system's Reduce Motion setting (iPadOS/iOS: Settings › Accessibility › Motion › Reduce Motion; Safari and
  * Chrome on iPad both follow it). One media query list for the component's life (not a new one, and a new
  * listener, on every rendered frame), re-read when the effect subscribes in case it changed in between.
+ * Also returns a ref that changes with the media query's own event, before React renders the new value, for the
+ * animation frame callbacks.
  */
-function usePrefersReducedMotion(): boolean {
+function usePrefersReducedMotion(): readonly [boolean, { readonly current: boolean }] {
   const [query] = useState(() => (typeof window !== 'undefined' && typeof window.matchMedia === 'function' ? window.matchMedia('(prefers-reduced-motion: reduce)') : null));
   const [reduced, setReduced] = useState(() => query?.matches ?? false);
+  const live = useRef(reduced);
   useEffect(() => {
     if (!query) return;
-    const on = () => setReduced(query.matches);
+    const on = () => {
+      live.current = query.matches;
+      setReduced(query.matches);
+    };
     on();
     query.addEventListener?.('change', on);
     return () => query.removeEventListener?.('change', on);
   }, [query]);
-  return reduced;
+  return [reduced, live] as const;
 }
 
 /** Reduced motion: the new layout appears at once, dimmed to this opacity, and brightens over `FADE_MS` (animation clock). */
@@ -322,7 +328,7 @@ export function Cluster({
   /** Messages over the cluster (refused shifts and the like). */
   overlay?: ReactNode;
 }) {
-  const reduced = usePrefersReducedMotion();
+  const [reduced, reducedNow] = usePrefersReducedMotion();
   const motion = useRef<MotionState>(createMotion(layout));
   const [pos, setPosState] = useState(layout);
   // The position last sent to the screen (state commits later): a reduced-motion change is compared with this.
@@ -359,6 +365,12 @@ export function Cluster({
     const frame = (ts: number) => {
       raf.current = 0;
       const m = motion.current;
+      // Reduce Motion has just been switched on: no further travel. The layout effect below lands the change when
+      // the new setting renders (and cancels this loop); if it is switched off again before that, travel resumes.
+      if (reducedNow.current && m.phase === 'spring') {
+        raf.current = requestAnimationFrame(frame);
+        return;
+      }
       const s = sample(m, ts);
       setPos(s.pos);
       if (m.phase === 'spring' && s.settled) {
@@ -368,8 +380,20 @@ export function Cluster({
       if (m.phase !== 'idle') raf.current = requestAnimationFrame(frame);
     };
     raf.current = requestAnimationFrame(frame);
-  }, [setPos]);
+  }, [setPos, reducedNow]);
   useEffect(() => () => cancelAnimationFrame(raf.current), []);
+
+  /** Reduced motion: show `p` at once; dimmed in the same commit, then brightened, when the screen changes. */
+  const showAt = useCallback(
+    (p: number, now: number) => {
+      if (p === shown.current) return;
+      setPos(p);
+      // Dimmed in the same commit as the new layout, so it never shows at full opacity before the fade.
+      setFade(FADE_FROM);
+      setFadeFrom(now);
+    },
+    [setPos],
+  );
 
   // Reduced motion: an instant change, eased in by a short fade (opacity only), timed by the same clock.
   useEffect(() => {
@@ -394,12 +418,8 @@ export function Cluster({
         cancelAnimationFrame(raf.current);
         raf.current = 0;
         motion.current = jump(next, next.target);
-        setPos(next.target);
-        if (changed) {
-          // Dimmed in the same commit as the new layout, so it never shows at full opacity before the fade.
-          setFade(FADE_FROM);
-          setFadeFrom(now);
-        }
+        if (changed) showAt(next.target, now);
+        else setPos(next.target);
       } else {
         motion.current = next;
         setPos(sample(next, now).pos);
@@ -407,8 +427,30 @@ export function Cluster({
       }
       report(motion.current);
     },
-    [reduced, run, report, setPos],
+    [reduced, run, report, setPos, showAt],
   );
+
+  // Reduce Motion switched on while the cluster moves: no further in-between frames. A transition lands on its
+  // target at once (dimmed, like any reduced change; the dots and the saved layout already point there). A swipe
+  // in progress shows the layout it is heading from and stops following the finger; its release then decides,
+  // as any reduced-motion swipe does. Before paint, so no frame shows the old motion with the new setting.
+  const wasReduced = useRef(reduced);
+  useLayoutEffect(() => {
+    if (reduced === wasReduced.current) return;
+    wasReduced.current = reduced;
+    if (!reduced) return;
+    const m = motion.current;
+    const now = performance.now();
+    if (m.phase === 'spring') {
+      cancelAnimationFrame(raf.current);
+      raf.current = 0;
+      motion.current = jump(m, m.target);
+      showAt(m.target, now);
+      report(motion.current);
+    } else if (m.phase === 'drag') {
+      showAt(m.dragBase, now);
+    }
+  }, [reduced, report, showAt]);
 
   const cancelDrag = useCallback(() => {
     const g = gesture.current;
@@ -450,7 +492,7 @@ export function Cluster({
     }
     motion.current = dragTo(motion.current, now, e.clientX);
     // Reduced motion: the cluster stays put while dragging and changes (with the fade) on release.
-    if (!reduced) setPos(motion.current.dragPos);
+    if (!reduced && !reducedNow.current) setPos(motion.current.dragPos);
   };
   const end = (e: PointerEvent<HTMLDivElement>, cancelled: boolean) => {
     const g = gesture.current;
