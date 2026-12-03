@@ -1,3 +1,4 @@
+import type { AccGapSettings } from '../assist/accGap';
 import { loadBindings, persistBindings, type ControlBindings } from '../input/bindings';
 import { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react';
 import { CATALOG, OWNER_IDS } from '../data/catalog';
@@ -6,6 +7,7 @@ import type { VehicleSpec } from '../data/types';
 import { VEHICLES, getVehicle } from '../data/vehicles';
 import type { TimingBasis } from '../physics/metrics';
 import type { LaunchTechnique } from '../physics/runners';
+import type { DriveMode } from '../physics/gearbox';
 import type { ShiftMode, SimVehicle } from '../physics/types';
 import { createBrowserStore, type KeyValueStore } from '../storage/kv';
 import { addResult, createResult, loadResults, persistResults, removeResult, type NewResult, type SavedResult } from '../storage/results';
@@ -71,10 +73,15 @@ export interface AppContextValue {
   setTuning(id: string, tuning: TuningConfig): void;
   resetTuning(id: string): void;
   setShiftMode(mode: ShiftMode): void;
+  /** Normal or Sport for every car (saved). */
+  setDriveMode(mode: DriveMode): void;
   setLaunch(launch: LaunchTechnique): void;
   setTimingBasis(basis: TimingBasis): void;
   setDragLane(index: 0 | 1, choice: CarChoice): void;
   setTestCompare(choice: CarChoice | null): void;
+  /** ACC following gap (global, saved). */
+  setAccGap(gap: AccGapSettings): void;
+  setClusterLayout(index: number): void;
   isFavorite(id: string): boolean;
   toggleFavorite(id: string): void;
   /** Simulation model for a vehicle with its current tune (or stock). Memoised. */
@@ -154,6 +161,7 @@ export function AppProvider({ children, store }: { children: ReactNode; store?: 
       setTuning: (id, tuning) => dispatch({ type: 'setTuning', id, tuning }),
       resetTuning: (id) => dispatch({ type: 'setTuning', id, tuning: null }),
       setShiftMode: (mode) => patch({ shiftMode: mode }),
+      setDriveMode: (mode) => patch({ driveMode: mode }),
       setLaunch: (launch) => patch({ launch }),
       setTimingBasis: (timingBasis) => patch({ timingBasis }),
       setDragLane: (index, choice) => {
@@ -162,6 +170,8 @@ export function AppProvider({ children, store }: { children: ReactNode; store?: 
         patch({ dragLanes: lanes });
       },
       setTestCompare: (choice) => patch({ testCompare: choice }),
+      setAccGap: (accGap) => patch({ accGap }),
+      setClusterLayout: (clusterLayout) => patch({ clusterLayout }),
       isFavorite: (id) => state.settings.favorites.includes(id),
       toggleFavorite: (id) => dispatch({ type: 'toggleFavorite', id }),
       simVehicle,

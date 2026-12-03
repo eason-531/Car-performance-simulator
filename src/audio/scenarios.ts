@@ -1,6 +1,7 @@
 import { PEDAL_RATE } from '../assist/liveDrive';
 import type { VehicleSpec } from '../data/types';
 import { FIXED_DT } from '../physics/constants';
+import type { DriveMode } from '../physics/gearbox';
 import { VehicleSimulator } from '../physics/simulator';
 import { kmhToMs, msToKmh } from '../physics/units';
 import { buildSimVehicle } from '../tuning/buildSimVehicle';
@@ -43,9 +44,10 @@ function record(spec: VehicleSpec, settleKmh: number | null, durationS: number, 
 }
 
 /** A scripted drive (cruise speed to settle at, or a standing start when null), with optional paddle requests. */
-export function recordDrive(spec: VehicleSpec, settleKmh: number | null, durationS: number, pedals: Pedals, paddles: Paddles = []): Omit<Scenario, 'id' | 'title'> {
+export function recordDrive(spec: VehicleSpec, settleKmh: number | null, durationS: number, pedals: Pedals, paddles: Paddles = [], driveMode: DriveMode = 'normal'): Omit<Scenario, 'id' | 'title'> {
   const vehicle = buildSimVehicle(spec);
   const sim = new VehicleSimulator(vehicle, 'auto');
+  sim.driveMode = driveMode;
   const requests: Scenario['requests'] = [];
   let nextPaddle = 0;
   const applied = { throttle: 0, brake: 0 };
@@ -71,7 +73,15 @@ export function recordDrive(spec: VehicleSpec, settleKmh: number | null, duratio
   } else {
     for (let i = 0; i < 1000; i++) step({ throttle: 0, brake: 1 });
   }
-  if (paddles.length > 0) sim.shiftMode = 'manual';
+  if (paddles.length > 0) {
+    sim.shiftMode = 'manual';
+    // Ready to use the paddles: a driver first steps down until the engine is pulling (≥ 2,000 rpm), whatever
+    // gear the automatic chose for the steady cruise (Normal runs a high gear at low revs). Not recorded.
+    for (let k = 0; k < 6 && sim.state.engineRpm < PADDLE_READY_RPM && sim.state.gear > 1; k++) {
+      if (!sim.requestShift(-1).ok) break;
+      for (let i = 0; i < 1500 && (sim.state.shift || sim.state.timeSinceShift < 0.6); i++) step({ throttle: cruise(), brake: 0 });
+    }
+  }
   const frames: ScenarioFrame[] = [];
   const shifts: Scenario['shifts'] = [];
   let next = 0;
@@ -114,6 +124,9 @@ export function recordDrive(spec: VehicleSpec, settleKmh: number | null, duratio
 }
 
 const ramp = (t: number, t0: number, value: number) => (t < t0 ? null : value);
+
+/** Engine speed a driver steps down to before a run of paddle downshifts, rpm. */
+const PADDLE_READY_RPM = 2000;
 
 export function scenario(spec: VehicleSpec, id: ScenarioId): Scenario {
   switch (id) {

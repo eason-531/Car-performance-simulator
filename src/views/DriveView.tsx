@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { PowertrainSound, SoundButton } from '../audio/PowertrainAudio';
+import { fmtGapS, policyText, resolveGap, type GapChoice } from '../assist/accGap';
+import { defaultGapFor } from '../assist/factoryAcc';
 import type { AutoDriveView, CruiseView, DisengageReason, TrafficView } from '../assist/liveDrive';
+import { Cluster, type ClusterData, type ClusterLight } from '../components/cluster/Cluster';
 import { AssistBar, AutoDriveToggle, CruisePanel, LaneButton } from '../components/DriveAssist';
-import { ArcGauge, type GaugeZone } from '../components/ArcGauge';
+import { GapSelector } from '../components/GapSelector';
 import { Icon } from '../components/Icon';
 import { Paddle } from '../components/Paddle';
 import { Pedal } from '../components/Pedal';
 import { RoadView } from '../components/RoadView';
-import { ShiftLights } from '../components/ShiftLights';
 import { CarSwitcher } from '../components/catalog/CarPicker';
 import { Badge, Button, Segmented, Toggle } from '../components/ui';
 import { useDriveFit } from '../hooks/useDriveFit';
@@ -49,7 +51,13 @@ export function DriveView() {
   // A command made while the simulation was still catching up runs at its logical time; a refusal then shows here.
   const lateRef = useRef<(r: LateRefusal) => void>(() => {});
   const onLate = useCallback((r: LateRefusal) => lateRef.current(r), []);
-  const { snapshot: s, setPedal, releaseInputs, shift, boost, reset, runSamples, toggleAutoDrive, setTraffic, setSeed, setRoad, changeLane, cruise } = useDriveSimulation(vehicle, mode, virtual, onLate);
+  // The global ACC gap choice, resolved for this car (its Default may be a documented factory setting).
+  const gapDefault = useMemo(() => defaultGapFor(spec.id), [spec.id]);
+  const gapSettings = app.settings.accGap;
+  const gap = resolveGap(gapSettings, gapDefault);
+  const driveMode = app.settings.driveMode;
+  const { snapshot: s, setPedal, releaseInputs, shift, boost, reset, runSamples, toggleAutoDrive, setTraffic, setSeed, setRoad, changeLane, cruise } = useDriveSimulation(vehicle, mode, virtual, onLate, gap.policy, driveMode);
+  const chooseGap = useCallback((choice: GapChoice) => app.setAccGap({ ...gapSettings, choice }), [app, gapSettings]);
   const color = seriesColor(spec.colorSlot ?? 0);
   const rootRef = useRef<HTMLDivElement>(null);
   useDriveFit(rootRef);
@@ -221,9 +229,10 @@ export function DriveView() {
   const e = vehicle.engine;
   const redlineRpm = virtual ? vs.redlineRpm : e.redlineRpm;
   const tachMax = Math.ceil(((virtual ? vs.revLimitRpm : e.revLimitRpm) + 300) / 1000);
-  const tachZones = useMemo<GaugeZone[]>(() => [{ from: redlineRpm / 1000, to: tachMax, color: STATUS.critical }], [redlineRpm, tachMax]);
+  const tachZones = useMemo(() => [{ from: redlineRpm / 1000, to: tachMax, color: STATUS.critical }], [redlineRpm, tachMax]);
   const boostMax = Math.max(2, Math.ceil(dyno.peakBoostBar + 0.4));
-  const boostZones = useMemo<GaugeZone[]>(() => [{ from: BOOST_MIN, to: 0, color: '#3a3f46' }], []);
+  const boostZones = useMemo(() => [{ from: BOOST_MIN, to: 0, color: '#3a3f46' }], []);
+  const motorMax = Math.ceil((e.revLimitRpm + 300) / 1000);
   const wot = virtual ? vs.transmission.wotUpshiftRpm : vehicle.transmission.wotUpshiftRpm;
   const shiftRpm = mode === 'auto' ? wot[Math.min(s.gear, s.gearCount, wot.length) - 1] : redlineRpm;
   const fmtTach = useCallback((v: number) => String(v), []);
@@ -244,7 +253,8 @@ export function DriveView() {
         describeTuning(spec, app.tuningFor(spec.id)) +
         (virtual ? ` · ${vs.label}` : '') +
         (s.autoDrive.usedThisRun ? ' · Auto Drive' : '') +
-        (s.autoDrive.cruiseUsedThisRun ? ' · Cruise' : ''),
+        (s.autoDrive.cruiseUsedThisRun ? ' · Cruise' : '') +
+        (driveMode === 'sport' ? ' · Sport' : ''),
       tuning: app.tuningFor(spec.id),
       launch: 'driver',
       powerPs: dyno.peakPowerPs,
@@ -259,6 +269,69 @@ export function DriveView() {
   const auto = s.autoDrive;
   const automated = auto.engaged || s.cruise.state === 'cruise';
   const status = autoDriveStatus(auto, s.cruise, s.traffic);
+
+  // ----- Instrument cluster data (every layout reads the same live values) -----
+  const tc = !!vehicle.transmission.torqueConverter;
+  const lights: ClusterLight[] = [
+    { id: 'tc', label: 'TC', on: s.tractionLimited, tone: 'warning', title: 'Traction control active' },
+    { id: 'lim', label: 'LIM', on: s.speedLimited, tone: 'warning', title: 'Speed limiter' },
+    ...(!ev || virtual ? [{ id: 'rev', label: 'REV', on: s.fuelCut, tone: 'critical', title: virtual ? 'Simulated rev limiter' : 'Rev limiter' } as ClusterLight] : []),
+    ...(ev?.boost ? [{ id: 'bst', label: 'BST', on: s.boostActive, tone: 'good', title: 'Published boost active' } as ClusterLight] : []),
+    ...(ev?.boost?.armed ? [{ id: 'lc', label: 'LC', on: s.launchPrimed, tone: 'good', title: 'Launch control ready — release the brake to launch with the boost' } as ClusterLight] : []),
+    { id: 'hold', label: 'HOLD', on: s.autoHold, tone: 'good', title: 'Auto Hold (released by the throttle)' },
+    ...(!ev ? [{ id: 'lu', label: tc ? 'L/U' : 'CLU', on: s.coupling === 'locked' && !s.clutchOpen, tone: 'good', title: tc ? 'Converter lock-up' : 'Clutch closed' } as ClusterLight] : []),
+  ];
+  const rpmText = `${fmt(Math.round(s.rpm / 10) * 10)} rpm`;
+  const powerText = `${fmt(Math.round(s.motorPowerKw))} kW${s.boostActive ? ' · boost' : ''}`;
+  const boostText = `${s.boostBar >= 0 ? '+' : '−'}${Math.abs(s.boostBar).toFixed(2)} bar`;
+  const rpmScale = { min: 0, max: tachMax, majorStep: 1, minorPerMajor: 5, value: s.rpm / 1000, zones: tachZones, format: fmtTach, ariaLabel: virtual ? 'Simulated engine speed' : 'Engine speed', ariaValueText: `${Math.round(s.rpm)} rpm`, text: rpmText };
+  const powerScale = { min: 0, max: powerMax, majorStep: 100, minorPerMajor: 4, value: s.motorPowerKw, format: fmtTach, ariaLabel: 'Motor power', ariaValueText: `${Math.round(s.motorPowerKw)} kW`, text: powerText };
+  const motorStep = motorMax > 30 ? 5 : motorMax > 12 ? 2 : 1;
+  const motorScale = { min: 0, max: Math.ceil(motorMax / motorStep) * motorStep, majorStep: motorStep, minorPerMajor: motorStep === 1 ? 5 : 4, value: s.rpm / 1000, format: fmtTach, ariaLabel: 'Motor speed', ariaValueText: `${Math.round(s.rpm)} rpm`, text: rpmText };
+  const boostScale = { min: BOOST_MIN, max: boostMax, majorStep: 1, minorPerMajor: 4, value: s.boostBar, origin: 0, zones: boostZones, format: fmtBoost, ariaLabel: 'Boost pressure', ariaValueText: `${s.boostBar.toFixed(2)} bar`, text: `${boostText} boost` };
+  // Electric: motor power is the main reading (motor speed beside it); with simulated shifts, simulated rpm and power.
+  const driveScale = ev && !virtual ? powerScale : rpmScale;
+  const auxScale = ev ? (virtual ? powerScale : motorScale) : boostScale;
+  const lead = s.traffic.lead;
+  const cluster: ClusterData = {
+    color,
+    speedKmh: s.speedKmh,
+    speed: { min: 0, max: dial.max, majorStep: dial.step, minorPerMajor: 4, value: s.speedKmh, format: fmtSpeed, ariaLabel: 'Speed', ariaValueText: `${Math.round(s.speedKmh)} km/h` },
+    drive: driveScale,
+    aux: auxScale,
+    gear: {
+      // S: the automatic in Sport (cars with gears; an electric or continuous drive shows its own state).
+      mode: ev && !virtual ? 'EV' : continuous ? 'e-CVT' : mode === 'auto' ? (driveMode === 'sport' && !vehicle.transmission.cvt ? 'S' : 'D') : 'M',
+      // A continuous e-CVT or a single-speed drive has no step to show: the selector position instead.
+      value: continuous || singleSpeed ? 'D' : String(s.gear),
+      shifting: s.shifting,
+    },
+    shift: noSteps ? null : { rpm: s.rpm, shiftRpm },
+    lights,
+    assist: clusterAssist(auto, s.cruise, status.tone),
+    set: {
+      kmh: s.cruise.setKmh,
+      label: s.cruise.state === 'cap' ? 'MAX SPEED · km/h' : s.cruise.state === 'cruise' ? 'CRUISE · km/h' : s.cruise.state === 'standby' ? 'SET SPEED · STANDBY' : 'SET SPEED · km/h',
+      active: s.cruise.state === 'cruise' || s.cruise.state === 'cap',
+    },
+    acc: {
+      lead,
+      lat: s.lane.lat,
+      cars: s.traffic.cars,
+      selectedM: auto.gap.selectedM,
+      targetM: auto.gap.targetM,
+      policy: `${policyText(auto.gap.policy)}${gap.bars ? ` · ${gap.label}` : gap.choice === 'custom' ? ' · custom' : ' · default'}`,
+      following: auto.engaged && !!lead,
+      trafficOn: s.traffic.mode !== 'off',
+      distanceM: s.distanceM,
+    },
+    telemetry: [
+      { label: ev ? (virtual ? 'Power' : 'Motor') : 'Boost', value: ev ? (virtual ? powerText : rpmText) : boostText },
+      { label: ev ? (ev.motors.length > 1 ? 'Rear motor' : 'Motor') : 'Torque', value: `${fmt(Math.max(0, s.engineTorqueNm))} Nm` },
+      { label: 'Wheel', value: `${fmt(kwToPs(s.wheelPowerKw))} PS` },
+      { label: 'Accel', value: `${s.accelG >= 0 ? '' : '−'}${Math.abs(s.accelG).toFixed(2)} g` },
+    ],
+  };
 
   const boostControl = boostButton ? (
     <button
@@ -309,6 +382,18 @@ export function DriveView() {
               ]}
             />
           )}
+          {/* One drive mode for every car (saved): for now it changes how the automatic picks gears. */}
+          <div className="drive__mode" title="Drive mode for every car. Normal: the automatic runs in the highest gear that holds a steady speed with power in reserve (economy). Sport: it holds lower gears and higher revs. Full throttle and kickdown are the same in both.">
+            <Segmented
+              ariaLabel="Drive mode"
+              value={driveMode}
+              onChange={app.setDriveMode}
+              options={[
+                { value: 'normal', label: 'Normal' },
+                { value: 'sport', label: 'Sport' },
+              ]}
+            />
+          </div>
           <Button icon="reset" onClick={reset}>
             Reset
           </Button>
@@ -316,121 +401,19 @@ export function DriveView() {
         </div>
       </div>
 
-      <div className="drive__cluster panel">
-        <div className="drive__gauge drive__gauge--side">
-          <ArcGauge
-            value={s.speedKmh}
-            min={0}
-            max={dial.max}
-            majorStep={dial.step}
-            minorPerMajor={4}
-            labelFormat={fmtSpeed}
-            color={color}
-            ariaLabel="Speed"
-            ariaValueText={`${Math.round(s.speedKmh)} km/h`}
-          >
-            <div className="readout">
-              <span className="readout__big">{Math.round(s.speedKmh)}</span>
-              <span className="readout__unit">km/h</span>
-            </div>
-          </ArcGauge>
-          <div className="drive__gauge-title">Speed</div>
-        </div>
-
-        <div className="drive__gauge drive__gauge--main">
-          {!noSteps && <ShiftLights rpm={s.rpm} shiftRpm={shiftRpm} />}
-          <ArcGauge
-            value={s.rpm / 1000}
-            min={0}
-            max={tachMax}
-            majorStep={1}
-            minorPerMajor={5}
-            labelFormat={fmtTach}
-            zones={tachZones}
-            color={color}
-            ariaLabel={virtual ? 'Simulated engine speed' : ev ? 'Motor speed' : 'Engine speed'}
-            ariaValueText={`${Math.round(s.rpm)} rpm`}
-          >
-            <div className="readout readout--gear">
-              <span className="readout__mode">{ev && !virtual ? 'EV' : continuous ? 'e-CVT' : mode === 'auto' ? 'D' : 'M'}</span>
-              {/* A continuous e-CVT has no step to show: the selector position instead. */}
-              <span className={`readout__gear ${s.shifting ? 'is-shifting' : ''}`}>{continuous ? 'D' : s.gear}</span>
-              <span className="readout__rpm">{fmt(Math.round(s.rpm / 10) * 10)} rpm</span>
-            </div>
-          </ArcGauge>
-          <div className="drive__gauge-title">{virtual ? 'Simulated RPM ×1000' : ev ? 'Motor rpm ×1000' : 'RPM ×1000'}</div>
-          {flash && (
+      <Cluster
+        data={cluster}
+        layout={app.settings.clusterLayout}
+        onLayoutChange={app.setClusterLayout}
+        gapSelector={(tabbable) => <GapSelector settings={gapSettings} resolved={gap} onChange={chooseGap} variant="cluster" tabbable={tabbable} />}
+        overlay={
+          flash && (
             <div className="drive__flash" role="status">
               <Icon name="warning" size={18} /> {flash}
             </div>
-          )}
-        </div>
-
-        <div className="drive__gauge drive__gauge--side">
-          {ev ? (
-            <>
-              <ArcGauge
-                value={s.motorPowerKw}
-                min={0}
-                max={powerMax}
-                majorStep={100}
-                minorPerMajor={4}
-                labelFormat={fmtTach}
-                color={color}
-                ariaLabel="Motor power"
-                ariaValueText={`${Math.round(s.motorPowerKw)} kW`}
-              >
-                <div className="readout">
-                  <span className="readout__big readout__big--sm">{fmt(Math.round(s.motorPowerKw))}</span>
-                  <span className="readout__unit">kW{s.boostActive ? ' · boost' : ''}</span>
-                </div>
-              </ArcGauge>
-              <div className="drive__gauge-title">Power</div>
-            </>
-          ) : (
-          <>
-          <ArcGauge
-            value={s.boostBar}
-            min={BOOST_MIN}
-            max={boostMax}
-            majorStep={1}
-            minorPerMajor={4}
-            labelFormat={fmtBoost}
-            zones={boostZones}
-            origin={0}
-            color={color}
-            ariaLabel="Boost pressure"
-            ariaValueText={`${s.boostBar.toFixed(2)} bar`}
-          >
-            <div className="readout">
-              <span className="readout__big readout__big--sm">{s.boostBar >= 0 ? '+' : '−'}{Math.abs(s.boostBar).toFixed(2)}</span>
-              <span className="readout__unit">bar boost</span>
-            </div>
-          </ArcGauge>
-          <div className="drive__gauge-title">Boost</div>
-          </>
-          )}
-        </div>
-
-        <div className="drive__telemetry">
-          <TelemetryRow label={ev ? (ev.motors.length > 1 ? 'Rear motor torque' : 'Motor torque') : 'Engine torque'} value={`${fmt(Math.max(0, s.engineTorqueNm))} Nm`} />
-          <TelemetryRow label="Wheel power" value={`${fmt(kwToPs(s.wheelPowerKw))} PS`} />
-          <TelemetryRow label="Long. accel" value={`${s.accelG >= 0 ? '' : '−'}${Math.abs(s.accelG).toFixed(2)} g`}>
-            <div className="gbar" aria-hidden="true">
-              <div className="gbar__fill" style={{ transform: `scaleX(${Math.max(-1, Math.min(1, s.accelG))})`, background: color }} />
-            </div>
-          </TelemetryRow>
-          <div className="lights" aria-label="Warning lights">
-            <Light on={s.tractionLimited} label="TC" tone="warning" title="Traction control active" />
-            <Light on={s.speedLimited} label="LIM" tone="warning" title="Speed limiter" />
-            {(!ev || virtual) && <Light on={s.fuelCut} label="REV" tone="critical" title={virtual ? 'Simulated rev limiter' : 'Rev limiter'} />}
-            {ev?.boost && <Light on={s.boostActive} label="BST" tone="good" title="Published boost active" />}
-            {ev?.boost?.armed && <Light on={s.launchPrimed} label="LC" tone="good" title="Launch control ready — release the brake to launch with the boost" />}
-            <Light on={s.autoHold} label="HOLD" tone="good" title="Auto Hold (released by the throttle)" />
-            {!ev && <Light on={s.coupling === 'locked' && !s.clutchOpen} label={vehicle.transmission.torqueConverter ? 'L/U' : 'CLU'} tone="good" title={vehicle.transmission.torqueConverter ? 'Converter lock-up' : 'Clutch closed'} />}
-          </div>
-        </div>
-      </div>
+          )
+        }
+      />
 
       <RoadView distanceM={s.distanceM} speedKmh={s.speedKmh} timeS={s.timeS} color={color} traffic={s.traffic} auto={auto} lane={s.lane} />
       {/*
@@ -498,7 +481,9 @@ export function DriveView() {
           onTraffic={(m) => setTraffic(m)}
           onReroll={() => setSeed(1 + Math.floor(Math.random() * 9999))}
           onRoad={setRoad}
-        />
+        >
+          <GapSelector settings={gapSettings} resolved={gap} onChange={chooseGap} />
+        </AssistBar>
 
         <div className="timer panel">
           <div className="timer__head">
@@ -549,6 +534,7 @@ function trafficText(t: TrafficView): string {
 
 /** One-line status for the HUD under the road: Auto Drive or cruise state, the lead and the traffic setting. */
 function autoDriveStatus(a: AutoDriveView, c: CruiseView, t: TrafficView): { tone: 'off' | 'good' | 'warning' | 'critical'; title: string; detail: string } {
+  const gapText = a.gap.policy.kind === 'time' ? `a ${fmtGapS(a.gap.policy.timeGapS)}-second gap` : `a ${Math.round(a.gap.policy.distanceM)} m gap`;
   const pedals = a.brake > 0.005 ? `brake ${fmt(a.brake * 100)} %` : `throttle ${fmt(a.throttle * 100)} %`;
   if (!a.engaged && c.state === 'cruise') {
     return {
@@ -564,7 +550,7 @@ function autoDriveStatus(a: AutoDriveView, c: CruiseView, t: TrafficView): { ton
       title: recent ? CANCEL_TEXT[recent.reason] : 'Auto Drive off',
       detail:
         t.mode === 'off'
-          ? 'Auto Drive is a simulator aid that works the accelerator and brake for you: 100 % throttle when the lane is clear, a 2-second gap behind traffic, and the cruise set speed as an optional cap. Gears, lanes and drivetrain stay yours. Brake or tap Auto Drive (A) to cancel.'
+          ? `Auto Drive is a simulator aid that works the accelerator and brake for you: 100 % throttle when the lane is clear, ${gapText} behind traffic (ACC page), and the cruise set speed as an optional cap. Gears, lanes and drivetrain stay yours. Brake or tap Auto Drive (A) to cancel.`
           : `${leadText(t)} · ${trafficText(t)} · Auto Drive is a simulator aid for accelerator and brake; brake or tap it to cancel.`,
     };
   }
@@ -584,14 +570,15 @@ function autoDriveStatus(a: AutoDriveView, c: CruiseView, t: TrafficView): { ton
   return { tone, title: `${title}${cap}`, detail: `${leadText(t)} · requested ${pedals} · ${trafficText(t)}` };
 }
 
-function TelemetryRow({ label, value, children }: { label: string; value: string; children?: React.ReactNode }) {
-  return (
-    <div className="telemetry-row">
-      <span className="telemetry-row__label">{label}</span>
-      <span className="telemetry-row__value">{value}</span>
-      {children}
-    </div>
-  );
+const MODE_SHORT: Record<AutoDriveView['mode'], string> = { off: 'off', accelerating: 'accelerating', following: 'following', cruising: 'holding speed', braking: 'braking', stopped: 'holding' };
+const CANCEL_SHORT: Record<DisengageReason, string> = { brake: 'brake', switch: 'switched off', focus: 'focus lost', reset: 'reset', vehicle: 'car changed' };
+
+/** Short assist status for the cluster (the full text stays in the row under the road). */
+function clusterAssist(a: AutoDriveView, c: CruiseView, tone: 'off' | 'good' | 'warning' | 'critical'): ClusterData['assist'] {
+  if (a.engaged) return { text: `AUTO DRIVE · ${a.override ? 'override' : MODE_SHORT[a.mode]}${c.state === 'cap' ? ` · max ${c.setKmh}` : ''}`, tone };
+  if (c.state === 'cruise') return { text: `CRUISE ${c.setKmh} km/h${a.override ? ' · override' : ''}`, tone };
+  const recent = a.lastDisengage && a.lastDisengage.agoS < 4 ? a.lastDisengage : null;
+  return { text: recent ? `AUTO DRIVE OFF · ${CANCEL_SHORT[recent.reason]}` : 'ASSIST OFF', tone: recent?.reason === 'brake' ? 'warning' : 'off' };
 }
 
 function TimerCell({ label, value }: { label: string; value: string }) {
@@ -600,13 +587,5 @@ function TimerCell({ label, value }: { label: string; value: string }) {
       <span className="timer__label">{label}</span>
       <span className="timer__value">{value}</span>
     </div>
-  );
-}
-
-function Light({ on, label, tone, title }: { on: boolean; label: string; tone: 'warning' | 'critical' | 'good'; title: string }) {
-  return (
-    <span className={`light ${on ? `is-on light--${tone}` : ''}`} title={title} aria-label={`${title}: ${on ? 'on' : 'off'}`}>
-      {label}
-    </span>
   );
 }

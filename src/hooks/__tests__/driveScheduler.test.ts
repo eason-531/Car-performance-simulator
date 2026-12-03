@@ -161,6 +161,49 @@ describe('Live Drive input after a background backlog (logical time)', { timeout
     expect(bg.loop.sim.state.distance).toBeCloseTo(ref.loop.sim.state.distance, 6);
   });
 
+  it('a drive-mode change made during catch-up applies at its logical time: the owed steps keep the previous mode', () => {
+    const resume = 12_000 + BACKLOG_MS;
+    const end = resume + 5000;
+    /** Steady part throttle in Normal, Sport chosen at `resume`: with no backlog, queued in one, or written at once. */
+    const run = (how: 'continuous' | 'queued' | 'immediate') => {
+      const s = session('cruise');
+      s.input({ throttle: 0.3, brake: 0 });
+      let switchedAt = NaN;
+      if (how === 'continuous') s.frames(resume);
+      else {
+        s.frames(12_000);
+        s.at(resume);
+        s.work();
+        expect(s.clock.pendingSteps).toBeGreaterThan(100_000);
+      }
+      const toSport = () => {
+        switchedAt = s.loop.time;
+        s.loop.sim.driveMode = 'sport';
+      };
+      // The old hook wrote the mode during render, before the owed steps ran.
+      if (how === 'immediate') toSport();
+      else expect(s.command(toSport)).toBe(how === 'continuous');
+      s.drainAll();
+      s.frames(end);
+      return { switchedAt, time: s.loop.time, distance: s.loop.sim.state.distance, speed: s.loop.sim.state.speed, gear: s.loop.sim.state.gear };
+    };
+    const ref = run('continuous');
+    const queued = run('queued');
+    const immediate = run('immediate');
+    // The same switch time, state and gear as with no backlog, within one 1 ms step of the catch-up's accounting
+    // (measured: 132.000 vs 131.999 s; 0.03 m).
+    const step = FIXED_DT * 1.5;
+    expect(Math.abs(queued.switchedAt - ref.switchedAt)).toBeLessThan(step);
+    expect(Math.abs(queued.time - ref.time)).toBeLessThan(step);
+    expect(Math.abs(queued.distance - ref.distance)).toBeLessThan(ref.speed * step);
+    expect(Math.abs(queued.speed - ref.speed)).toBeLessThan(1e-3);
+    expect(queued.gear).toBe(ref.gear);
+    // Written before the backlog ran (the old render-time write), the two minutes owed were driven in Sport
+    // (measured: 730 m further, 6th instead of 7th at the end).
+    expect(immediate.switchedAt).toBeLessThan(20);
+    expect(Math.abs(immediate.distance - ref.distance)).toBeGreaterThan(100);
+  });
+
   it('a brake tap shorter than one step still reaches the loop', () => {
     const s = session('cruise');
     warmUp(s, 'cruise');

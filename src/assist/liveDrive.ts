@@ -3,7 +3,8 @@ import { LiveTimer } from '../physics/liveTimer';
 import { VehicleSimulator } from '../physics/simulator';
 import type { ShiftMode, SimVehicle } from '../physics/types';
 import { kmhToMs, msToKmh } from '../physics/units';
-import { AutoDriveController, plantModel, type AutoDriveCommand, type AutoDriveMode } from './autoDrive';
+import { SIM_DEFAULT_POLICY, targetGapM, type GapPolicy } from './accGap';
+import { AUTO_DRIVE_DEFAULTS, AutoDriveController, plantModel, type AutoDriveCommand, type AutoDriveMode } from './autoDrive';
 import { lateralMove, reversalDuration, sampleLateral, type LateralMove } from './lateral';
 import { normaliseSeed } from './rng';
 import { defaultRoad, isGenerated, isScripted, type RoadSettings, type TrafficMode } from './road';
@@ -58,6 +59,8 @@ export interface AutoDriveView {
   /** Auto Drive was on at some point since the car last stood still with it off (labels a saved live run). */
   usedThisRun: boolean;
   cruiseUsedThisRun: boolean;
+  /** Following gap: the selected policy, its target at the current speed, and the target in force (differs while a new choice blends in), m. */
+  gap: { policy: GapPolicy; selectedM: number; targetM: number; blending: boolean };
 }
 
 /** off: nothing stored · standby: stored, not active · cruise: holding it (Auto Drive off) · cap: Auto Drive's maximum speed. */
@@ -175,13 +178,15 @@ export class LiveDriveLoop {
        * still held across the change keeps refusing Auto Drive, SET and RESUME before the first step.
        */
       driver?: DriverInput;
+      /** Following gap for Auto Drive (default: the simulator's 2-second gap). */
+      gap?: GapPolicy;
     } = {},
   ) {
     this.vehicle = vehicle;
     if (opts.disengaged) this.lastDisengage = { reason: opts.disengaged, time: 0 };
     if (opts.driver) this.driver = { ...opts.driver };
     this.sim = new VehicleSimulator(vehicle, shiftMode);
-    this.controller = new AutoDriveController(plantModel(vehicle));
+    this.controller = new AutoDriveController(plantModel(vehicle), AUTO_DRIVE_DEFAULTS, opts.gap ?? SIM_DEFAULT_POLICY);
     this.trafficMode = opts.trafficMode ?? 'off';
     this.seed = normaliseSeed(opts.seed ?? DEFAULT_TRAFFIC_SEED);
     this.road = { ...(opts.road ?? defaultRoad()) };
@@ -248,6 +253,20 @@ export class LiveDriveLoop {
     this.override = false;
     // Stale automatic throttle is cleared now; the brake follows the driver's foot through pedal smoothing.
     this.applied.throttle = Math.min(this.applied.throttle, this.driver.throttle);
+  }
+
+  /** The selected following gap. */
+  get gapPolicy(): GapPolicy {
+    return this.controller.gapPolicy;
+  }
+
+  /**
+   * Choose the following gap (global setting, also mid-drive). While Auto
+   * Drive follows a lead the new target blends in over a few seconds; brake
+   * cancellation, cut-in handling and conventional cruise are unaffected.
+   */
+  setGapPolicy(policy: GapPolicy): void {
+    this.controller.setGapPolicy(policy, this.sim.state.speed);
   }
 
   // ---------------------------------------------------------------------------
@@ -468,6 +487,12 @@ export class LiveDriveLoop {
       lastDisengage: this.lastDisengage ? { reason: this.lastDisengage.reason, agoS: this.time - this.lastDisengage.time } : null,
       usedThisRun: this.usedThisRun,
       cruiseUsedThisRun: this.cruiseUsedThisRun,
+      gap: {
+        policy: this.controller.gapPolicy,
+        selectedM: targetGapM(this.controller.gapPolicy, this.sim.state.speed),
+        targetM: this.controller.targetGapM(this.sim.state.speed),
+        blending: this.controller.gapBlending,
+      },
     };
   }
 

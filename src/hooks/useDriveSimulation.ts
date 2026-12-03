@@ -10,6 +10,7 @@ import {
   type PlayerLaneView,
   type TrafficView,
 } from '../assist/liveDrive';
+import { SIM_DEFAULT_POLICY, policyKey, type GapPolicy } from '../assist/accGap';
 import { defaultRoad, type RoadSettings, type TrafficMode } from '../assist/road';
 import { FIXED_DT } from '../physics/constants';
 import type { LiveTimerView } from '../physics/liveTimer';
@@ -17,6 +18,7 @@ import { DriveScheduler } from './driveScheduler';
 import { SimClock } from './simClock';
 import type { TraceSample } from '../physics/runners';
 import type { ShiftRequestResult } from '../physics/simulator';
+import type { DriveMode } from '../physics/gearbox';
 import type { CouplingState, ShiftMode, SimVehicle } from '../physics/types';
 import { msToKmh } from '../physics/units';
 
@@ -55,6 +57,9 @@ export interface DriveSnapshot {
   /** Simulated stepped gearbox switched on but paused while a boost runs. */
   virtualSuspended: boolean;
   virtualShiftActive: boolean;
+  /** The gearbox settings in effect in the simulation (a change made while it catches up applies at its own time). */
+  shiftMode: ShiftMode;
+  driveMode: DriveMode;
   distanceM: number;
   /** Auto Hold is keeping the car stationary until the throttle is pressed. */
   autoHold: boolean;
@@ -119,6 +124,8 @@ function snapshotOf(loop: LiveDriveLoop): DriveSnapshot {
     launchPrimed: s.launchPrimed,
     virtualSuspended: sim.virtualShiftSuspended,
     virtualShiftActive: sim.virtualShift && !sim.virtualShiftSuspended,
+    shiftMode: sim.shiftMode,
+    driveMode: sim.driveMode,
     distanceM: s.distance,
     autoHold: loop.hold,
     timer: loop.timer.view,
@@ -141,7 +148,16 @@ function snapshotOf(loop: LiveDriveLoop): DriveSnapshot {
  * simulator, the live timer and traffic. Rendering reads the latest state on
  * each frame.
  */
-export function useDriveSimulation(vehicle: SimVehicle, shiftMode: ShiftMode, virtualShift = false, onLateRefusal?: (r: LateRefusal) => void) {
+export function useDriveSimulation(
+  vehicle: SimVehicle,
+  shiftMode: ShiftMode,
+  virtualShift = false,
+  onLateRefusal?: (r: LateRefusal) => void,
+  /** Following gap for Auto Drive (the global ACC setting resolved for this car). */
+  gap: GapPolicy = SIM_DEFAULT_POLICY,
+  /** Global drive mode (Normal / Sport): the automatic's gear choice; applies to every car, also after a car change. */
+  driveMode: DriveMode = 'normal',
+) {
   const loopRef = useRef<LiveDriveLoop | null>(null);
   const targets = useRef({ pointer: { throttle: 0, brake: 0 }, key: { throttle: 0, brake: 0 }, pad: { throttle: 0, brake: 0 } });
 
@@ -174,18 +190,23 @@ export function useDriveSimulation(vehicle: SimVehicle, shiftMode: ShiftMode, vi
       road: setting.road,
       disengaged: prev?.automated ? 'vehicle' : undefined,
       driver,
+      // The global gap setting carries over to the new car (resolved for it: its Default may differ).
+      gap,
     });
     if (prev) {
       // Keep what the driver's feet are doing, never automated requests.
       next.applied.throttle = prev.automated ? Math.min(prev.applied.throttle, driver.throttle) : prev.applied.throttle;
       next.applied.brake = prev.automated ? Math.min(prev.applied.brake, driver.brake) : prev.applied.brake;
     }
+    // A new session starts with the current (saved) gearbox settings before its first step. Later changes are
+    // commands at their logical time (see the effects below), not writes during render: a render can happen
+    // while the simulation still owes steps from before the change.
+    next.sim.driveMode = driveMode;
+    // Electric cars with a simulated stepped gearbox (e.g. N e-Shift): Live Drive only, off unless chosen.
+    next.sim.setVirtualShift(virtualShift);
     loopRef.current = next;
   }
   const loop = loopRef.current;
-  loop.sim.shiftMode = shiftMode;
-  // Electric cars with a simulated stepped gearbox (e.g. N e-Shift): Live Drive only, off unless chosen.
-  loop.sim.setVirtualShift(virtualShift);
 
   const [snapshot, setSnapshot] = useState<DriveSnapshot>(() => snapshotOf(loop));
   const refresh = useCallback(() => setSnapshot(snapshotOf(loopRef.current!)), []);
@@ -370,6 +391,33 @@ export function useDriveSimulation(vehicle: SimVehicle, shiftMode: ShiftMode, vi
   );
 
   const runSamples = useCallback((): readonly TraceSample[] => loopRef.current!.timer.samples, []);
+
+  // A changed gap setting applies to the running session at its logical time (blending in while following).
+  const gapKey = policyKey(gap);
+  const gapRef = useRef(gap);
+  useEffect(() => {
+    gapRef.current = gap;
+  });
+  useEffect(() => {
+    command((l) => l.setGapPolicy(gapRef.current));
+  }, [gapKey, command]);
+
+  // Auto / Manual, Normal / Sport and the simulated gears change at their logical time too (Codex P3
+  // drive_mode_applies_before_logical_input_time): steps still owed from before keep the previous setting, so the
+  // gear history does not depend on how frames were delivered. No backlog: they apply at once, as before.
+  useEffect(() => {
+    command((l) => {
+      l.sim.shiftMode = shiftMode;
+    });
+  }, [shiftMode, command]);
+  useEffect(() => {
+    command((l) => {
+      l.sim.driveMode = driveMode;
+    });
+  }, [driveMode, command]);
+  useEffect(() => {
+    command((l) => l.sim.setVirtualShift(virtualShift));
+  }, [virtualShift, command]);
 
   return { snapshot, setPedal, releaseInputs, shift, boost, reset, runSamples, setAutoDrive, toggleAutoDrive, setTraffic, setSeed, setRoad, changeLane, cruise };
 }

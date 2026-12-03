@@ -129,18 +129,21 @@ export function AutoDriveToggle({ auto, onToggle }: { auto: AutoDriveView; onTog
 /**
  * Traffic and road settings for Live Drive: traffic (with its seed in every
  * generated mode), road preset and the traffic speed limit with quick choices
- * and a way back to the preset's default.
+ * and a way back to the preset's default; then the following-gap choice.
  */
 export function AssistBar({
   traffic,
   onTraffic,
   onReroll,
   onRoad,
+  children,
 }: {
   traffic: TrafficView;
   onTraffic: (mode: TrafficMode) => void;
   onReroll: () => void;
   onRoad: (road: RoadSettings) => void;
+  /** Further assist controls (the following-gap choice). */
+  children?: ReactNode;
 }) {
   const road = traffic.road;
   const def = ROAD_DEFAULT_LIMIT[road.preset];
@@ -198,6 +201,7 @@ export function AssistBar({
           </button>
         </div>
       </div>
+      {children && <div className="assist-bar__group">{children}</div>}
     </div>
   );
 }

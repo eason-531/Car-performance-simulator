@@ -106,6 +106,16 @@ describe('settings storage', () => {
     expect(s.tunings['lexus-is200t-2016-tw'].weightDeltaKg).toBe(80);
     expect(s.shiftMode).toBe('manual');
     expect(s.dragLanes.map((l) => l.vehicleId)).toEqual(['lexus-is200t-2016-tw', 'skoda-superb-combi-lk-280']);
+    // A save from before the drive mode existed: Normal.
+    expect(s.driveMode).toBe('normal');
+  });
+
+  it('keeps the global drive mode (Normal / Sport); anything else is Normal', () => {
+    const store = createMemoryStore();
+    for (const [raw, expected] of [['sport', 'sport'], ['normal', 'normal'], ['SPORT', 'normal'], [3, 'normal'], [null, 'normal']] as [unknown, string][]) {
+      store.set(SETTINGS_KEY, JSON.stringify({ activeVehicleId: 'lexus-is200t-2016-tw', driveMode: raw }));
+      expect(loadSettings(store).driveMode).toBe(expected);
+    }
   });
 
   it('moves settings and results saved under a retired id to the corrected id', () => {

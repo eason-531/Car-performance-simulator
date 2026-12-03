@@ -4,15 +4,15 @@ import { useLayoutEffect, type RefObject } from 'react';
 const BOTTOM_MARGIN_PX = 12;
 
 /**
- * Keeps the Live Drive gauges, shift paddles and pedals on one screen.
+ * Keeps the Live Drive instrument cluster, shift paddles and pedals on one screen.
  *
  * Measures everything stacked from the top of the page to the bottom of the
- * driving controls (pedals, paddles and cruise panel) except the main gauge,
- * and publishes it as `--drive-stack` on the Drive view. On short landscape
- * screens the stylesheet sizes the gauges to `100svh − --drive-stack`, so a
- * wrapped car bar, an extra boost row or the browser toolbars take their
- * height from the gauges instead of pushing the paddles and pedals off screen.
- * The stack does not depend on the gauge size, so one pass settles it.
+ * driving controls (pedals, paddles and cruise panel) except the cluster's
+ * drawing, and publishes it as `--drive-stack` on the Drive view. On short
+ * landscape screens the stylesheet caps the cluster at `100svh − --drive-stack`,
+ * so a wrapped car bar, an extra boost row or the browser toolbars take their
+ * height from the cluster instead of pushing the paddles and pedals off screen.
+ * The stack does not depend on the cluster size, so one pass settles it.
  *
  * Positions come from the layout (offsetTop and rects relative to the view),
  * so the view's entry animation does not skew them. Without ResizeObserver
@@ -24,7 +24,7 @@ export function useDriveFit(root: RefObject<HTMLElement | null>): void {
     if (!el || typeof ResizeObserver === 'undefined') return;
     let last = '';
     const measure = () => {
-      const gauge = el.querySelector<HTMLElement>('.drive__gauge--main .gauge');
+      const gauge = el.querySelector<HTMLElement>('.cluster__stage');
       const controls = el.querySelector<HTMLElement>('.drive__controls');
       if (!gauge || !controls) return;
       const view = el.getBoundingClientRect();

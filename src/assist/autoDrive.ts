@@ -2,6 +2,7 @@ import { GRAVITY, MAX_BRAKE_G } from '../physics/constants';
 import { aeroDragN, rollingResistanceN } from '../physics/forces';
 import type { SimVehicle } from '../physics/types';
 import { clamp, rpmToRadS } from '../physics/units';
+import { samePolicy, type GapPolicy } from './accGap';
 import type { LeadInfo } from './traffic';
 
 /**
@@ -13,12 +14,17 @@ import type { LeadInfo } from './traffic';
  * Gap policy (one set of defaults shared by every car):
  *  - lane clear → 100 % throttle;
  *  - closing on a slower lead → keep full throttle until the constant
- *    deceleration needed to arrive at the 2-second gap reaches `liftDecel`,
+ *    deceleration needed to arrive at the target gap reaches `liftDecel`,
  *    then follow that plan (lift first, brake if lifting is not enough);
- *  - near the lead → constant-time-gap law
- *    a = k_s·(gap − s0 − T·v) + k_v·(v_lead − v), with the gap term capped so
- *    a cut-in opens the gap gently;
+ *  - near the lead → gap law a = k_s·(gap − target) + k_v·(v_lead − v), with
+ *    the gap term capped so a cut-in opens the gap gently;
  *  - never plan inside the standstill gap: brake harder when needed.
+ *
+ * The target is the selected following gap (`GapPolicy`, see accGap.ts): by
+ * default the 2-second time gap, s0 + T·v. A time gap or a fixed distance
+ * chosen by the driver replaces it; collision avoidance is unchanged. A new
+ * gap chosen while following blends in over a few seconds (smootherstep),
+ * so the setting change alone never produces a step in the request.
  *
  * Pedal layer: a feedforward throttle from a rough plant estimate plus an
  * integral trim, slew-limited (ease back on at `resumeRate`), and a brake
@@ -40,6 +46,11 @@ export interface AutoDriveParams {
   closingEndMs: number;
   /** An approach starts only above this closing speed (smaller differences are left to the following law), m/s. */
   planClosingMs: number;
+  /**
+   * …with a fixed-distance gap, from this closing speed: the target does not shrink as the car slows (unlike
+   * a time gap), so even slow closings, e.g. a queue braking to a stop, are planned to end at that distance, m/s.
+   */
+  distancePlanClosingMs: number;
   /** Deceleration the approach plan settles for when arriving exactly at the time gap would need more, m/s². */
   planDecel: number;
   /** …unless that would leave less than this time gap at the lead's speed, s. */
@@ -83,6 +94,7 @@ export const AUTO_DRIVE_DEFAULTS: Readonly<AutoDriveParams> = {
   releaseDecel: 0.6,
   closingEndMs: 0.8,
   planClosingMs: 3,
+  distancePlanClosingMs: 0.5,
   planDecel: 2.5,
   minTimeGapS: 1,
   comfortDecel: 3,
@@ -134,6 +146,14 @@ export function plantModel(v: SimVehicle): PlantModel {
 
 export type AutoDriveMode = 'accelerating' | 'following' | 'cruising' | 'braking' | 'stopped';
 
+/** A new gap chosen mid-follow blends in at about this average rate, m/s (peak 1.875×)… */
+export const GAP_BLEND_RATE_MS = 2;
+/** …taking at least and at most this long, s. */
+export const GAP_BLEND_S: readonly [number, number] = [4, 25];
+
+const smootherstep = (x: number) => x * x * x * (x * (6 * x - 15) + 10);
+const smootherstepSlope = (x: number) => 30 * x * x * (x - 1) * (x - 1);
+
 /** Per-step options: a speed cap (cruise set speed) and whether the brake may be used. */
 export interface ControlOptions {
   /** Maximum speed to target, m/s; null or absent = none (full throttle when nothing limits). */
@@ -175,10 +195,94 @@ export class AutoDriveController {
   /** Engaged in a clear lane and not yet limited by a lead: request full throttle at once. */
   private fresh = true;
   private last: AutoDriveCommand = IDLE_COMMAND;
+  private gap: GapPolicy;
+  /**
+   * While a newly chosen gap blends in: the gap functions in force before the change (a weighted mix, so a
+   * change during a blend also starts from exactly what was in force) and the blend's progress.
+   */
+  private blend: { from: { p: GapPolicy; w: number }[]; elapsedS: number; durationS: number; e: number; rate: number } | null = null;
 
-  constructor(plant: PlantModel, params: Readonly<AutoDriveParams> = AUTO_DRIVE_DEFAULTS) {
+  constructor(plant: PlantModel, params: Readonly<AutoDriveParams> = AUTO_DRIVE_DEFAULTS, gap?: GapPolicy) {
     this.plant = plant;
     this.params = params;
+    this.gap = gap ?? { kind: 'time', timeGapS: params.timeGapS };
+  }
+
+  /** The selected following gap. */
+  get gapPolicy(): GapPolicy {
+    return this.gap;
+  }
+
+  /** Target gap of one policy at own speed `v`, m. */
+  private policyTarget(p: GapPolicy, v: number): number {
+    return p.kind === 'time' ? this.params.standstillGapM + p.timeGapS * v : p.distanceM;
+  }
+
+  /** Smallest gap the approach plan may aim for with one policy at the lead's speed: the same fraction of the target as by default (1 s of 2 s), m. */
+  private policyMin(p: GapPolicy, vL: number): number {
+    const P = this.params;
+    const ratio = P.minTimeGapS / P.timeGapS;
+    return p.kind === 'time' ? P.standstillGapM + ratio * (p.timeGapS * vL) : Math.max(P.standstillGapM, ratio * p.distanceM);
+  }
+
+  /** The policies in force with their weights (one, or the old mix fading into the new choice). */
+  private mix(): { p: GapPolicy; w: number }[] {
+    const b = this.blend;
+    if (!b) return [{ p: this.gap, w: 1 }];
+    return [...b.from.map((c) => ({ p: c.p, w: c.w * (1 - b.e) })), { p: this.gap, w: b.e }];
+  }
+
+  private mixed(f: (p: GapPolicy) => number): number {
+    let sum = 0;
+    for (const c of this.mix()) sum += c.w * f(c.p);
+    return sum;
+  }
+
+  /** The target gap in force at own speed `v` (including a blend in progress), m. */
+  targetGapM(v: number): number {
+    return this.blend ? this.mixed((p) => this.policyTarget(p, v)) : this.policyTarget(this.gap, v);
+  }
+
+  /** A new gap blend is still running. */
+  get gapBlending(): boolean {
+    return this.blend !== null;
+  }
+
+  /**
+   * Choose another following gap. The gap law in force stays continuous at
+   * every speed: the previous one fades into the new one over a few seconds
+   * (smootherstep weights, so the requested acceleration starts and ends
+   * without a step), whether the car is following, approaching or stopped.
+   */
+  setGapPolicy(p: GapPolicy, speed: number): void {
+    if (samePolicy(p, this.gap)) return;
+    const from = this.mix().filter((c) => c.w > 1e-6);
+    const before = this.targetGapM(speed);
+    this.gap = p;
+    const diff = Math.abs(before - this.policyTarget(p, speed));
+    this.blend = { from, elapsedS: 0, durationS: clamp(diff / GAP_BLEND_RATE_MS, GAP_BLEND_S[0], GAP_BLEND_S[1]), e: 0, rate: 0 };
+  }
+
+  private stepBlend(dt: number): void {
+    const b = this.blend;
+    if (!b) return;
+    b.elapsedS += dt;
+    const x = Math.min(1, b.elapsedS / b.durationS);
+    if (x >= 1) {
+      this.blend = null;
+      return;
+    }
+    b.e = smootherstep(x);
+    b.rate = smootherstepSlope(x) / b.durationS;
+  }
+
+  /** How fast the blend moves the target at the lead's speed, m/s (0 without a blend). */
+  private targetRate(vL: number): number {
+    const b = this.blend;
+    if (!b) return 0;
+    let from = 0;
+    for (const c of b.from) from += c.w * this.policyTarget(c.p, vL);
+    return b.rate * (this.policyTarget(this.gap, vL) - from);
   }
 
   /** Start from the pedal positions the car already has (bumpless engagement). */
@@ -192,6 +296,7 @@ export class AutoDriveController {
     this.dwellS = 0;
     this.fresh = true;
     this.last = IDLE_COMMAND;
+    this.blend = null;
   }
 
   get command(): AutoDriveCommand {
@@ -227,20 +332,39 @@ export class AutoDriveController {
       return -Infinity;
     }
     const rel = vL - v; // < 0 while closing
-    const desired = P.standstillGapM + P.timeGapS * v;
+    const g = this.gap;
+    let desired: number;
+    let roomDes: number;
+    let roomMin: number;
+    if (this.blend) {
+      // A new gap blending in: the weighted mix of the old and new gap laws, at own and lead speed.
+      desired = this.mixed((p) => this.policyTarget(p, v));
+      roomDes = s - this.mixed((p) => this.policyTarget(p, vL));
+      roomMin = s - this.mixed((p) => this.policyMin(p, vL));
+    } else if (g.kind === 'time') {
+      // (Written out as before the setting existed, so the default stays bit-for-bit identical.)
+      desired = P.standstillGapM + g.timeGapS * v;
+      roomDes = s - P.standstillGapM - g.timeGapS * vL;
+      roomMin = s - P.standstillGapM - (P.minTimeGapS / P.timeGapS) * (g.timeGapS * vL);
+    } else {
+      desired = g.distanceM;
+      roomDes = s - g.distanceM;
+      roomMin = s - this.policyMin(g, vL);
+    }
     const gapTerm = Math.max(P.gapGain * (s - desired), -P.gapTermMin);
     const following = Math.max(gapTerm + P.speedGain * rel, -P.comfortDecel);
-    // Room to shed the closing speed before reaching the time gap, and the minimum gap, at the lead's speed.
-    const roomDes = s - P.standstillGapM - P.timeGapS * vL;
-    const roomMin = s - P.standstillGapM - P.minTimeGapS * vL;
+    // roomDes / roomMin: room to shed the closing speed before reaching the target gap, and the minimum gap, at the lead's speed.
     let target: number | null;
     const closingEnd = clamp(0.05 * v, 0.1, P.closingEndMs);
     if (rel < -closingEnd && roomMin > 0) {
       const needDes = roomDes > 0 ? (rel * rel) / (2 * roomDes) : Infinity;
       const needMin = (rel * rel) / (2 * roomMin);
-      if (!this.approaching && rel < -P.planClosingMs) {
+      const planClosing = g.kind === 'distance' ? P.distancePlanClosingMs : P.planClosingMs;
+      // While a shorter gap blends in, the target itself moves towards the lead: only closing faster than it needs a plan.
+      const relPlan = rel - this.targetRate(vL);
+      if (!this.approaching && relPlan < -planClosing) {
         // Closing and room expected once the throttle is closed.
-        const relLag = rel - Math.max(0, ego.accel) * lagS;
+        const relLag = relPlan - Math.max(0, ego.accel) * lagS;
         const roomLag = roomDes + relLag * lagS;
         if (roomLag <= 0 || (relLag * relLag) / (2 * roomLag) >= P.liftDecel) this.approaching = true;
       } else if (this.approaching && needDes < P.releaseDecel) {
@@ -276,6 +400,7 @@ export class AutoDriveController {
     const coast = this.plant.coastAccel(v);
     const kB = this.plant.brakeDecelPerUnit;
     const allowBrake = opts.allowBrake ?? true;
+    this.stepBlend(dt);
     const liftRate = this.liftRate(v);
     const leadTarget = this.target(ego, lead, this.throttle / (2 * liftRate));
     const capTarget = opts.capMs === null || opts.capMs === undefined ? null : Math.max(P.capGain * (opts.capMs - v), -P.capDecel);
