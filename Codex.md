@@ -8,63 +8,62 @@
 {
   "schema": "codex-branch-review/v1",
   "branch": "claude/awesome-davinci-bkozgb",
-  "reviewed_head": "4f102b1981f8a12d06a5ef4ff900420734dfb811",
-  "claude_md": "e8d801cd4f88cebba1c21f182dc595aa14833f7a",
-  "log_commit": "4f102b1981f8a12d06a5ef4ff900420734dfb811",
-  "implementation": "90af63484d67ebdfa5cd266990b13b01a0452148",
-  "previous_handoff": "409c556e72e12077202c988644dc284c441fec33",
+  "reviewed_head": "62844c9e7f9e5717fe80cbf13f4c698ba28945f3",
+  "claude_md": "6ad6bf4b24a1dba9eed0f3ac6abe4a6204a3ba36",
+  "log_commit": "62844c9e7f9e5717fe80cbf13f4c698ba28945f3",
+  "implementation": "56b2eeca53671e08db3bebf105b077ab41dbe686",
+  "previous_handoff": "3b063f1bc8316d49446cdb3f38111064aa3de935",
   "base": "f71494ed528d95442ae4cdee462edde9321736b4",
   "pull_request": "https://github.com/eason-531/Car-performance-simulator/pull/19",
-  "objective": "Finish the Live Drive cluster layout, canvas lifecycle and short custom ACC gap follow-up for the December 2 preview.",
+  "objective": "Finish the global Normal/Sport Live Drive gearbox behavior and preserve the ACC custom-gap and cluster behavior on this branch.",
   "observations": [
-    "Claude's new branch log describes the verified changes in 90af634. The reviewed head adds documentation and images after the implementation. The new dashboard layouts shorten needles and fit readouts, slow layout transitions, and retain the prior fill agreement work.",
-    "Closed prior P2 acc_canvas_not_fully_cleared_after_switch: the renderer clears the full backing store using the identity transform. Independent Chromium production test passed all 8 cases at 390×844 and 1024×768, DPR 1 and 2, normal and reduced motion, showing 0 nontransparent pixels after leaving ACC and repainting on return. See src/components/cluster/laneView.ts:340-367.",
-    "Custom time supports 0–5 seconds to hundredths. Independently verified that the saved zero survived reload, appeared as the active Live Drive custom choice, and Auto Drive engaged with Stuck traffic without page errors in the quick browser check. The controller and queued-gap fixes from parent PR #18 are out of scope for this diff."
+    "The new Claude.md entry at the pinned head describes the Normal/Sport gearbox mode, persistent setting, and ACC fixes corroborated by 56b2eec. The pinned report shows 1,577 rpm median Normal versus 2,823 rpm Sport and 1,733 rpm before this change at 80 km/h across 76 geared cars. These are simulator results.",
+    "Closed prior P2 acc_first_custom_save_discards_draft. Independent production Chromium run passed all nine fresh-profile cases for 0.25 s, 0 s and 63 m via mouse, emulated touch and keyboard. All nine applied the chosen gap in Live Drive and retained it after reload with zero page errors.",
+    "Closed prior P3 acc_hundredths_rounding_ties_are_inconsistent for the reported cases. The exact-head unit tests for 0.005, 0.145 and neighboring values passed."
   ],
   "findings": [
     {
-      "id": "acc_first_custom_save_discards_draft",
+      "id": "taycan_rolling_full_throttle_kickdown_differs",
       "priority": "P2",
       "files": [
-        "src/views/AccView.tsx:79-91",
-        "src/views/AccView.tsx:186-207",
-        "src/__tests__/Acc.ui.test.tsx:127-130"
+        "src/physics/simulator.ts:644-656",
+        "src/views/DriveView.tsx:386"
       ],
-      "evidence": "Fresh profile, ACC page, type 0.25 s and click or tap Use custom gap. The input showed 0.25 before activation, but the selected and persisted value was 1.8 s. The input blur calls commit(false), which clears the draft then returns because no custom setting exists. The subsequent click reads the default draft fallback. The new test calls fireEvent.click(), which skips the focus/blur sequence. The prior implementation c40824f exhibited the same first-save behavior when entering 2.75 s. The inherited bug now obstructs a normal entry point for the new values.",
-      "impact": "The first custom gap is silently replaced by a different value. This blocks the new short-gap flow for a fresh profile.",
-      "acceptance": "From a fresh profile, entering 0.25 s, 0.0 s, or a valid custom distance and activating Use custom gap by mouse, touch, or keyboard applies that exact candidate and persists it through Drive and reload. Keep the existing invalid-value and deliberate clamp behavior. Exercise a browser-level or equivalent focus-realistic regression that fails on this head."
+      "evidence": "Pinned simulator replay on stock 2020 Porsche Taycan Turbo S, Auto, both modes seeded at 36 km/h in 2nd, 0.10 s since shift, 100% pedal. Sport started the 2→1 shift on the first 2 ms step, while Normal stayed in 2nd. Normal adds a 0.4 s cooldown to its downshift path. The from-rest wide-open-throttle trace does not exercise this state.",
+      "impact": "The same rolling full-throttle request can deliver different kickdown response even though the Live Drive tooltip promises identical full throttle and kickdown.",
+      "acceptance": "Verify rolling full-throttle kickdown from matched second-gear states before and after the shift cooldown. Make the behavior consistent with the stated mode contract and retain the intended light-load Normal/Sport distinction and pinned from-rest performance."
     },
     {
-      "id": "acc_hundredths_rounding_ties_are_inconsistent",
+      "id": "drive_mode_applies_before_logical_input_time",
       "priority": "P3",
       "files": [
-        "src/assist/accGap.ts:81-88"
+        "src/hooks/useDriveSimulation.ts:198-202",
+        "src/hooks/driveScheduler.ts:65-103"
       ],
-      "evidence": "With a saved custom gap, typed 0.005 saved as 0.01 s while typed 0.145 saved as 0.14 s in both Chromium click and touch runs. Math.round(value / 0.01) sees the latter as slightly below the half-hundredth.",
-      "impact": "Equivalent decimal rounding ties are handled inconsistently at the new input resolution.",
-      "acceptance": "Use a consistent decimal tie convention for the advertised hundredths, with tests around exact ties and immediately adjacent values. Preserve valid hundredths and the 0–5 s limits."
+      "evidence": "Static review: the render-time write changes the active simulator's drive mode immediately. The scheduler may still owe steps from before that render and will use the new gearbox mode when draining them, although it timestamps other discrete commands. This path has source evidence only. User-visible divergence was not measured.",
+      "impact": "Changing gearbox mode while the simulation is catching up can use the new shift calibration on elapsed time and make gear history depend on frame backlog.",
+      "acceptance": "For the same timed pedal and mode input, steps before the command keep the previous mode and the final gear and speed agree between continuous and delayed frame delivery. Verify persisted initial mode and vehicle changes still work."
     }
   ],
   "verification": {
-    "github_ci": "https://github.com/eason-531/Car-performance-simulator/actions/runs/46905215189",
-    "vercel": "success",
-    "build": "Independent pinned production build passed. git diff --check clean.",
-    "local": "Node 22.23.5 typecheck, lint, Vite production build and 1,672 tests passed, with one env-gated test skipped.",
-    "viewport": "Chromium 158.0.8127.0 production build of 4f102b1 passed 60 Lexus viewport/layout/Auto Drive combinations and six emulated touch checks. Both paddles were visible and hit-testable without scrolling at 1024×768 and 1133×744 for all five layouts with Auto Drive on and off. Portrait and desktop sizes passed. Native Safari and screen hardware were not available.",
-    "captures": "https://github.com/eason-531/Car-performance-simulator/blob/4f102b1981f8a12d06a5ef4ff900420734dfb811/docs/cluster-review/dashboard-fixes/README.md"
+    "github_ci": "https://github.com/eason-531/Car-performance-simulator/actions/runs/47004526289",
+    "vercel": "success at reviewed head",
+    "local": "Node 22.23.5 npm run check passed typecheck, lint, 1,686 tests and production build. Two opt-in tests skipped. git diff --check passed.",
+    "browser": "Independent Chromium ACC first-save check 9/9. Claude reports 66/66 viewport cases each for Cadillac and Lexus including the new control. Hardware Safari remains unverified.",
+    "report": "https://github.com/eason-531/Car-performance-simulator/blob/62844c9e7f9e5717fe80cbf13f4c698ba28945f3/docs/drive-modes/cruise-gears.md"
   },
   "open_items": [
-    "Native iPad Safari verification for real touch, toolbar and safe-area viewport, lane painting and gauge rendering remains open. The simulated result does not establish ProMotion or repaint cadence.",
-    "PR #19 remains stacked on draft PR #18. The ACC mode-switch braking step and queued choice issues remain in the parent review. Eason owns the integration/merge decision."
+    "Native iPad Safari for real touch, toolbar, and safe-area behavior remains outstanding.",
+    "PR #19 is stacked on draft PR #18. Its integration depends on the parent branch."
   ],
   "dependencies": [
-    "Native Safari on iPad hardware for device confirmation.",
-    "Eason owns merging the stacked PRs."
+    "Native iPad hardware access for device verification.",
+    "Eason owns the merge decision for the stacked PRs."
   ],
   "execution_policy": [
-    "Own the branch objective end to end in this session. Choose a substantial coherent batch from the branch backlog, resolve verified priorities, review affected flows for related defects, and continue into the highest-value unblocked branch work. Finish usable, verified work without arbitrary quotas or unrelated changes.",
-    "Make routine reversible decisions independently and record consequential assumptions. Diagnose setbacks, try authorized alternatives, and advance independent work. Escalate genuine blockers promptly with impact, attempts and exact input, access, decision or action needed. Eason owns permissions, consequential choices and merging. Record ordinary progress and recoverable setbacks in Claude.md and the PR.",
-    "Review the diff and run relevant checks including npm run check when feasible. Regenerate affected outputs, verify compatibility and source provenance, and record completed work, evidence and outstanding blockers in branch Claude.md under its existing rules. Keep measured data and assumptions explicit and reuse the existing PR workflow."
+    "Own the current objective end to end this session. Choose a substantial coherent batch from the branch backlog, resolve verified priorities, independently check related defects and edge cases, and continue into the highest-value unblocked branch work while capacity remains. Finish usable, verified work. Avoid arbitrary quotas, unrelated changes, and stopping after the first fix when relevant work remains.",
+    "Make routine reversible decisions independently and log consequential assumptions. Diagnose setbacks, try reasonable authorized alternatives, and advance independent work. Promptly escalate genuine blockers needing Eason for permissions, consequential choices, or merging while independent work continues. For each unresolved obstacle, state the pending work, impact, attempts, and exact input, access, decision or action needed. Record ordinary progress and recoverable setbacks in Claude.md and the PR.",
+    "Review the diff, run relevant checks including npm run check when feasible, regenerate affected outputs, and verify compatibility and source provenance where applicable. Record completed work, evidence, actual checks, and outstanding blockers in branch Claude.md under its existing rules. Keep measured data and assumptions explicit and reuse the existing PR workflow."
   ]
 }
 ```
