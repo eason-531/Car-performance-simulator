@@ -7,49 +7,60 @@
 ```json
 {
   "schema": "codex-branch-review/v1",
-  "branch": "claude/affectionate-bohr-jr15mz",
-  "reviewed_head": "846f378cf6805405f526675390f42bfbdba38126",
-  "claude_md": "4aab9829cc352d07af7f6d81cf28ae7d7e8b39a6",
-  "log_commit": "846f378cf6805405f526675390f42bfbdba38126",
-  "implementation": "24b1a681956fdfc4da2c1f1ab3fd400d89626b27",
-  "base": "a2ee9a1f2eb8b4fdbef37e2ebf6e1ed91b2334a2",
-  "pull_request": "https://github.com/eason-531/Car-performance-simulator/pull/20",
-  "objective": "Finish accessible Live Drive cluster layout switching on iPad and desktop. Preserve the full morph with Reduce Motion off and the direct layout switch with a brief opacity fade with Reduce Motion on.",
+  "branch": "claude/charming-feynman-iq6guz",
+  "reviewed_head": "425879d01181a3364db8aa060b2e38163802f9dd",
+  "claude_md": "351d51cffbd7e15157e8abae031eeec694965785",
+  "log_commit": "bca1c8fd23f1a53897971a7df8f83bb0926a1740",
+  "implementation": "2a012350d3c43426aa21a52f47f24cb37a016082",
+  "base": "66cfe71ccb4325c734ffbc651de2a52375a5a5c5",
+  "pull_request": "https://github.com/eason-531/Car-performance-simulator/pull/21",
+  "objective": "Improve the LFA and Huracán Performante high-rpm howl and the TT RS low-rpm load-dependent exhaust resonance, with reproducible measurement and listening evidence.",
   "observations": [
-    "PR #20's pinned base and merge base agree. The inherited Codex blob at the reviewed head is from PR #19, while the new Claude.md log is branch-local. Claude's 24b1a68 changes Cluster.tsx, global reduced-motion CSS and the morph test flow. The following commit adds the branch log and device evidence without changing source or scripts.",
-    "The branch's recording analysis identifies an instantaneous geometry switch followed by stage dimming. The combination is consistent with the Reduce Motion code path. The owner's browser media-query value remains unverified on the device. The logged preview required Vercel sign-in.",
-    "The reduced-motion branch now commits target geometry and initial 0.35 opacity together, uses the visible layout to decide whether a release should fade, and suppresses CSS transitions and repeated short animations under Reduce Motion. Claude's WebKitGTK proxy runs report the stale speed readout, late dimming and missing swipe fade are resolved."
+    "Draft PR #21's base matches the main merge base. Claude's branch-local log, commit metadata, and actual `2a01235` diff corroborate the scope. Its successors change the log and review documentation. The inherited Codex body from the base is unrelated to the audio work.",
+    "Only the three target voice tunings and their calibration trims changed. The two V10s gain load/rev-dependent tonal emphasis and fixed cylinder variation. The TT RS gains hysteresis and smoothing for the modeled load-opened exhaust path. Source physics was unchanged.",
+    "Reference material in the branch is described as analysis input. The committed clips are generated simulator audio. Treat the TT RS comparison as suggestive: the source exhaust option, microphone context, and driving condition vary, and no matched stock same-gear light/heavy recording was available. The LFA's lower-order cabin spectrum still differs from the source recording."
   ],
   "findings": [
     {
-      "id": "cluster_morph_keeps_moving_after_reduce_motion_enabled",
+      "id": "live_drive_audio_harness_mislabels_light_pedal",
       "priority": "P3",
       "files": [
-        "src/components/cluster/Cluster.tsx:357-372",
-        "src/components/cluster/Cluster.tsx:388-410",
-        "src/components/cluster/__tests__/morph.ui.test.tsx:302-310"
+        "scripts/audio-review/app-check.mjs:222-228",
+        "scripts/audio-review/app-check.mjs:258-282",
+        "src/components/Pedal.tsx:65-69",
+        "src/hooks/useDriveSimulation.ts:110"
       ],
-      "evidence": "Pinned local stepped-clock replay: start arrow 0→1 with Reduce Motion off and let it reach position 0.3732. Enable Reduce Motion and confirm DOM data-motion=reduced. The next six 60 Hz frames still advance geometry from 0.4477 to 0.7326. A Chromium 158 production-build run independently observed fractional position 0.9995 while matchMedia returned true and data-motion was reduced. The pending animation-frame callback keeps sampling the full-motion spring because the preference change only changes subsequent apply() calls. The existing settings-change test toggles while the cluster is idle.",
-      "impact": "A person enabling Reduce Motion during a layout change can still see moving geometry after the preference applies. This inherited edge remains in the branch's reduced-motion flow.",
-      "acceptance": "When Reduce Motion becomes active during an in-flight morph or an interrupted gesture, settle at a stable layout and honor the intended target or gesture outcome without additional interpolated geometry after the setting takes effect. Keep the selected dot, stored style and controls consistent, and retain full motion when the setting is off. Add an in-flight preference-toggle regression."
+      "evidence": "The harness labels a phase 35% but issues four ArrowUp events whose 10-point increments use the current applied throttle. In independent pinned Chromium with a TT RS in Manual, the exact back-to-back key sequence settled at 20%; spacing inputs by 150 ms settled at 40%. The harness records only the gear at phase start, without measured pedal or RPM. The offline fixed-gear 0.35 command is a separate controlled measurement.",
+      "impact": "The in-app light/heavy comparison can exaggerate contrast or vary with frame timing. Its reported delta cannot establish the stated 35% condition.",
+      "acceptance": "Verify actual applied throttle, gear, and RPM in the measured windows and report the actual tested input. Re-run the three in-app voice cases with stable, asserted light/full throttle and comparable gear/RPM. Preserve the independent fixed-gear comparison and clarify which results are level-matched."
+    },
+    {
+      "id": "rev_range_reproduction_drops_historical_baseline_after_merge",
+      "priority": "P3",
+      "files": [
+        "scripts/audio-review/voices.mjs:25-29",
+        "docs/audio-review/rev-range/README.md:232-240",
+        "docs/audio-review/rev-range/measurements.md:1-4"
+      ],
+      "evidence": "The reproduction command omits --base. The script then resolves merge-base HEAD origin/main and defaults output to the tracked review directory. The committed measurements identify 66cfe71 as the before commit. On a checkout of the integrated main head the default resolves that checkout's own head instead, so it can overwrite the published comparison with a different baseline. Current draft merge base still selects the intended before commit.",
+      "impact": "The documented command ceases to reproduce the published comparison after integration or a later rebase.",
+      "acceptance": "Document a pinned before and after comparison and a scratch-output command for regenerating and checking the reviewed evidence. Keep newly generated measurements labeled with both known code identities."
     }
   ],
   "verification": {
-    "github_ci": "https://github.com/eason-531/Car-performance-simulator/actions/runs/47029005577",
-    "vercel": "success at reviewed head",
-    "local": "On 846f378, Node 22 npm run check passed typecheck, lint, 1,695 tests and production build. Two opt-in tests skipped. git diff --check passed. The separate inspector preference-toggle probe failed as expected and was removed from the scratch checkout.",
-    "report": "https://github.com/eason-531/Car-performance-simulator/blob/846f378cf6805405f526675390f42bfbdba38126/docs/cluster-review/ipad-morph/README.md",
-    "chromium_morph": "Production Chromium 158.0.8127.0 touch emulation, parked Skoda, 1180×820 CSS px. Reduce Motion on: 35/35, all 32 changes dimmed to 0.35 in their first new-layout sample. Reduce Motion off: 35/35 in standalone rerun, with all final layouts correct and zero page errors. Under concurrent local checks, three of 35 full-motion cases missed intermediate-frame or per-frame-travel thresholds, though all reached the intended target. The three passed in the focused rerun. In the matched focused baseline run, one of five missed the same class of timing thresholds. No branch-specific full-motion timing regression established.",
-    "chromium_viewport": "Production Chromium Lexus IS 200t, 66/66 cases including 1024×768 and 1133×744 landscape CSS px, corresponding portrait sizes, 1280×800 and 1440×900 desktop. All five styles passed paddle visibility and center hit tests with Auto Drive off and on. Emulated horizontal swipes and vertical scrolling passed. Native browser chrome, touch and safe areas remain device-dependent.",
-    "hardware": "Claude's WebKitGTK matrix uses desktop software rendering and mouse-pointer swipes. Current review's Chromium runs used touch emulation. Neither verifies iPadOS Safari or Chrome, physical touches, browser chrome, or ProMotion."
+    "ci": "https://github.com/eason-531/Car-performance-simulator/actions/runs/47857870945",
+    "deployment": "Vercel success at reviewed head.",
+    "diff": "git diff --check clean. No physics or other vehicle data changes in branch diff.",
+    "source_provenance": "Measured spectral estimates and subjective cues have different evidentiary value. External recording excerpts were not independently remeasured in this review.",
+    "local": "Node 22 typecheck and lint passed. Full local run had 1,706 passing, two opt-in skips and one failure in the inherited Auto Drive immediate-engagement assertion. Isolated Auto Drive suite retry passed 11/11. Independent production build passed; pinned GitHub CI passed.",
+    "audio": "Independent Chromium 158.0.8127.0 rerender of all 34 cases from pinned base produced byte-identical measurements.md and zero page errors. The 19 regression/related cases were sample-identical. Targeted runs reported no clipping or dropouts. Encoded MP3s and JPGs differed at byte level from committed versions under this toolchain, so only measurement-table reproducibility and PCM comparisons are verified here."
   },
   "open_items": [
-    "On physical iPad, confirm the system Reduce Motion state and browser matchMedia result, then verify the staged preview with both setting values. Use native Safari and real touch, record the exact deployed commit, viewport/orientation and capture, and distinguish hardware evidence from the existing WebKitGTK and Chromium proxy runs. Check arrows, style dots, swipes, an ACC wraparound and a change while driving. With the setting on, no interpolated geometry or stale first frame. With the setting off, visibly intermediate geometry. Verify real Safari toolbar and safe-area behavior in the supported landscape layouts.",
-    "Draft PR #20 depends on the integration of its parent PR #19, which is also stacked."
+    "Eason's listening sign-off remains open. Compare the two V10 full-pull and quiet phases, and the TT RS light/full roll-ons. Check TT RS cruise level in the app at fixed volume, since normalization in the comparison clips hides the 2.8 LU reduction in its quiet phases. The owner need only decide whether the measured quiet-phase tradeoff sounds acceptable.",
+    "Native iPad Safari playback remains unverified. The reported LFA lower-order mismatch remains a possible refinement after listening. Keep uncertain TT RS trim and same-gear source evidence explicit."
   ],
   "dependencies": [
-    "Physical iPad Safari access or captures and setting evidence from someone with the device. No owner product decision is required for the observed edge.",
-    "Eason owns the merge decision for the stacked PRs."
+    "Headphone/device listening and iPad Safari playback evidence from Eason or an available tester. Eason owns any merge decision for draft PR #21."
   ],
   "execution_policy": [
     "Own the current objective end to end in this work session. Use the handoff and current branch backlog to choose a substantial, coherent batch. Resolve verified priority findings, independently inspect the affected flow for closely related defects and missing edge cases, and continue into the next highest-value unblocked work within the approved branch scope while capacity remains. Complete the work to a usable and verified state. Avoid arbitrary quotas, unrelated changes, and stopping after the first fix when more relevant work can be completed safely.",
