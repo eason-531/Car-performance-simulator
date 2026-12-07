@@ -6,92 +6,76 @@
 
 ```yaml
 schema: claude-change-log/v1
-branch: claude/affectionate-bohr-jr15mz (from origin/claude/awesome-davinci-bkozgb a2ee9a1 = PR #19 head; log cleared per Rule 3; PR #19's own log stays on its branch)
-pr_base: main (retargeted from claude/awesome-davinci-bkozgb at owner request 2026-12-03 "make it all together when I merge pr20": branch contains PR #18 f71494e + PR #19 a2ee9a1 + this work; merging #20 lands all three; #18/#19 then redundant (owner closes or GitHub marks #18 merged on a merge commit))
-scope: Live Drive cluster layout change on iPad (owner report + ScreenRecording_12-03-2026_10-07-42): PC morphs, iPad Safari/Chrome "switch styles without the full geometry animation", parked Skoda 0 km/h, all 5 layouts incl. ACC at 0:01.4-0:03.9, new layout near-instant, sometimes short fade
-cause_summary:
-  recorded_ipad_path: Reduce Motion path (matchMedia('(prefers-reduced-motion: reduce)') true), not a broken morph; inferred from frames (stage-wide opacity 0.35 -> 1 linear ~150 ms after an instant layout change = Cluster.tsx reduced branch only: jump() + fade; nothing else sets stage opacity); NOT read on device
-  full_morph_path: works at 56b2eec on WebKitGTK 2.52.6 and Chromium 158 touch emulation (0/35 fail each, parked + driving); no defect found; unchanged
-  reduced_path_defects_at_56b2eec (all fixed):
-    - global.css @media reduce `transition-duration: 1ms !important` on * with default transition-property all -> every style change (SVG text font-size, dot background-color, stage opacity) became a 1 ms transition; WebKit paints the start value until its next style update -> new layout drawn with previous layout's speed font size (getBBox stale too) and active dot lagging = recording frames 1.850 s (large 0 in small dial) and 2.417 s (small 0 in digital)
-    - flash: setFadeFrom(now) only; opacity 0.35 applied on next rAF tick -> first new-layout frame painted at opacity 1 (32/32 changes, WebKit + Chromium)
-    - swipe no fade: `changed` compared target with round(sample(motion).pos) = drag pos (already past half on a swipe; reduced drag never moves the cluster) -> changed=false -> no fade (10/11 swipe changes)
-    - usePrefersReducedMotion: new MediaQueryList + listener every render (query in deps)
-    - led-flash infinite 140 ms steps(2) -> 1 ms infinite = strobe under reduce
-inputs:
-  recording: HEVC 1620x2160 display-matrix rotated, 60 fps grid, 5.03 s, creation 2026-12-03T02:07:43Z; address bar car-performance-simulator-bazl5nywx-eason531.vercel.app (Vercel SSO -> not readable); Normal/Sport switch visible -> >= 56b2eec; deployments after (62844c9, a2ee9a1) docs-only -> build code = 56b2eec
-  recording_frames: changes at 1.35/1.85/2.42/3.00/3.65 s twin->wing->central->digital->ACC->twin; per change: 1 frame to new layout, 0 intermediate geometry frames; often 1+ frame at opacity 1 with stale speed font size + old active dot; then dim ~0.35 + ramp ~150 ms; battery icon white -> Low Power Mode off
-  current_dashboard_branch: claude/awesome-davinci-bkozgb (PR #19, head a2ee9a1, code 56b2eec)
-  devices: no attached computer; no iPad; WebKitGTK 2.52.6 installed via apt (MiniBrowser + WebKitWebDriver, Xvfb :99) as desktop WebKit proxy; Chromium 158.0.8127.36 via preinstalled Playwright 1.63.0
-commits:
-  - 24b1a68: src/components/cluster/Cluster.tsx, src/styles/global.css, src/components/cluster/__tests__/morph.ui.test.tsx (new), scripts/cluster-review/morph-check.mjs (new), docs/cluster-review/ipad-morph/{README.md draft, ipad-recording-frames.png}
-  - 846f378: Claude.md, docs/cluster-review/ipad-morph/README.md (complete), 4 before/after PNG, docs/cluster-review/README.md link
-  - 2ed79d4 (Codex, not Claude): Codex.md review of 846f378 (P3 cluster_morph_keeps_moving_after_reduce_motion_enabled)
-  - (this commit): followup below (Codex.md P3 on this branch + PR #19 Codex.md P2/P3 carried here at owner request)
-changes:
-  global.css: '@media (prefers-reduced-motion: reduce) *,*::before,*::after': animation-duration 1ms !important (kept), animation-iteration-count 1 !important (new), transition-duration 1ms -> 0s !important, transition-delay 0s !important (new); no transitionend/animationend listeners in src
-  Cluster.tsx:
-    usePrefersReducedMotion: MediaQueryList in useState initialiser (one per component life); effect re-reads matches on subscribe; change listener add/remove
-    FADE_FROM 0.35, FADE_MS 160 exported (were literals); fade tick k=clamp((ts-fadeFrom)/FADE_MS), opacity FADE_FROM+(1-FADE_FROM)k, same rAF timestamp clock (refresh-rate independent)
-    shown ref + setPos wrapper: position last sent to screen; reduced `changed` = mod(target,5) != mod(round(shown),5) -> swipe fades like press; out-and-back (target == shown) no fade
-    reduced jump: cancelAnimationFrame(raf) + raf=0 before jump (no stale spring frame), setFade(FADE_FROM) in same commit as setPos(target) (no full-opacity frame), then setFadeFrom(now)
-    section.cluster data-motion="reduced"|"full" (checks/inspection)
-    full-motion path (spring SPRING_OMEGA 13 closed form, drag follow, release, reversal): unchanged
-  morph.ui.test.tsx (new, vitest jsdom, 9 tests): stepped clock (performance.now spy, rAF queue, frame(dt)), matchMedia stub w/ listeners; snap() = data-pos/target/layout, stage opacity, speed text, geometry key (speed text x|y|font-size + first .cluster__track d)
-    full: arrows every adjacent pair both directions incl 4->0 and 0->4; dots incl 4->0; touch swipe follows finger (pos fractional before release) then completes; expectMorph >= 20 fractional frames, >= 15 distinct intermediate geometries, step < 0.2/frame, opacity 1, final data-layout/data-target/aria-current dot/onLayoutChange; reversal (next then prev mid-way; swipe then swipe back); live speed text changes mid-morph; pos at 200 ms 60 Hz vs 120 Hz |d| < 1e-3
-    reduced: first commit opacity == FADE_FROM, monotonic to 1 within FADE_MS, 0 fractional frames; swipe: no move during drag, fade on release; out-and-back no change no fade; setting change followed via listener; CSS guard parses global.css reduced block: transition-duration/delay 0s|0ms|0|none, animation-iteration-count 1 !important
-    fails_on_56b2eec: flash + swipe-fade asserts (2 tests w/o data-motion asserts; 5 with), CSS guard
-  morph-check.mjs (new): --engine chromium|webkitgtk, --reduced, --drive (W held), --dist, --video (webkitgtk x11grab 60 fps), --out, --raw; node static server; in-page rAF recorder [ts,pos,target,layout,stage opacity,speed x,font-size,speed text]; car skoda-superb-combi-lk-280; 1180x820; 35 scripted changes (arrows next x5/prev x5, dots x5 each way, swipes x5 each way, next+prev@150 ms, swipe+swipe back, drag out/back/hold, drag+flick back -> 4, dot 4->0); ok full: reached && moving >= 5 && (roundtrip || geometry-between >= 3) && maxStep < 0.5 && (swipe -> follow > 0) && min opacity 1; ok reduced: reached && moving 0 && (roundtrip || (min opacity < 1 && first new-layout frame opacity < 1))
+branch: claude/charming-feynman-iq6guz (from origin/main 66cfe71 = PR #20 merge; log cleared per Rule 3)
+pr_base: main
+base_choice: latest audio = main 66cfe71 (PR #15 powertrain rebuild merged 2026-11-30; after it only 56b2eec touched src/audio: scenarios.ts recordDrive driveMode param + its test); open PRs at start: #19 only (dashboard, stacked, superseded by merged #20); no open audio PR; unmerged remote branches: claude/upbeat-volta-401qlz (docs only), none audio
+codex_md: untouched; content = PR #20 branch review (merged); its open items (physical iPad checks) outside this scope
+scope: owner request 2026-12-07: refine engine sound across rev range; batch = high-rpm howl (Lexus LFA, Lamborghini Huracan Performante) + low-rpm load resonance (Audi TT RS) ; regression = Lexus IS200t, Skoda Superb; related voices checked
+tested_sha: 2a01235 (code, tests, calibration, review tooling, clips/spectra/measurements); docs-only commit follows (this file)
+targets:
+  lfa: {id: 2012-lexus-lfa-us-coupe-rwd-6amt, engine: 1LR-GUE 72deg V10 NA, red: 9000, gearbox: single-clutch AMT}
+  huracan: {id: 2018-lamborghini-huracan-performante-lp-640-4-us-coupe-awd-7dct, engine: 5.2 V10 NA, red: 8500, limit: 8700, gearbox: DCT}
+  ttrs: {id: 2018-audi-tt-rs-coupe-us-coupe-awd-7dct, engine: 2.5 TFSI I5 turbo, red: 7000, gearbox: DCT}
+references (third-party, not committed; analysis helpers scripts/audio-review/reference/*.py, python3 -I, numpy/scipy/matplotlib + ffmpeg):
+  access: youtube blocked (bot check); wikimedia upload host 429 from this egress (commons search ok, downloads failed); used dailymotion (yt-dlp) + archive.org
+  lfa_diariomotor: {url: https://www.dailymotion.com/video/xyo7ry, mic: cabin, camera on driver door/window, place: airfield, load: 2 WOT runs through gears + lift, rpm: tracked half-order comb, shifts ~9150-9350, notes: mic limiter (flat envelope) -> spectral balance only, measured 7500-9300: leading orders 2(-2.2) 2.5(-7.2) 1.5(-9.1) 1(-10.0) 3(-10.3), order5 -15.4, floor -37.4; 6000-7500 floor -34.7; 4000-6000 floor -29.4 -> floor falls with rpm}
+  lfa_km77_interior: {url: https://www.dailymotion.com/video/x91u2t4, mic: cabin, use: tracker check vs speed display + gearing (rear tyre 305/30R20, ratios 3.231/2.188/1.609/1.233/0.970/0.795, final 4.302): tracked 6690/6730/7770 vs computed 6394/6536/7593 rpm @157/204/237 km/h (+2..5 %)}
+  lfa_km77_exterior: {url: https://www.dailymotion.com/video/x91u2nq, mic: fixed exterior, receding car, wet runway, use: listening cue only (distance, doppler)}
+  lfa_carwow: {url: https://archive.org/details/youtube-FboQ5yuQtGc, mic: cabin start-up then exterior ~2-3 m behind triple tips indoors (reverberant), load: none (stationary free revs), measured blip tops: order2.5 within ~3 dB of strongest, orders 1-3 -4..-12, floor -16..-29, notes: order attribution uncertain in fast blips -> cue}
+  huracan_sportauto: {url: https://www.dailymotion.com/video/x6dqw9f, mic: cabin camera, stock press car, timed lap, use: straight full-load 36-45 s, upshifts tracked ~8400-8700, measured 7500-8800: 2.5 lead, 5 -8.6, 1.5 -9.3, 7.5 -10.6, floor -28.0; 6500-7500 floor -26.3}
+  huracan_dealer: {url: https://archive.org/details/youtube-Z7CXQjz40_0, content: music 0-60 s then start-up/idle/short stationary blips exterior, use: cue only}
+  huracan_excluded: [commons FiExhaust clip (aftermarket), commons NewsTechCars stock clip (download 429), dailymotion x8qn2rl (video game)]
+  ttrs_lautomobile: {url: https://www.dailymotion.com/video/x5tb5iw, car: stock press TT RS 8S with optional RS sport exhaust (factory option), mic: fixed exterior behind car, content: idle+stationary revs 9-22 s, WOT drive-away from rest 23-33 s (~2600->5800 rpm 1st, receding, doppler <= ~8 %), measured 1/6-oct envelope re loudest band: idle 678Hz -14.8 / 170Hz -4.4; drive-away 678Hz 0.0 / 854Hz -5.7 / 170Hz -12.3, notes: camera mic weak bass -> within-clip contrast only; light-vs-heavy same gear not available in any stock recording found}
+  ttrs_flap_doc: [https://www.audi-mediacenter.com/en/the-audi-tt-rs-2924/engine-2938 (flap in left tailpipe: closed -> rear muffler, opens under higher load; standard and optional exhaust), https://www.audi.com/en/audi-tt-rs-coupe-and-tt-rs-roadster-the-sporty-vanguard-of-the-model-series-6673/engine-6677, https://www.edmunds.com/audi/tt-rs/2018/features-specs/?sub=coupe (sport exhaust $1,000 option US)]
+  ttrs_uncertain: whether roster 2018 US car has the optional sport exhaust (US sources disagree) -> listening cue
+  excluded_other: hagerty LFA drag race (music+narration), motortrend S209 (music), autotopnl hellcat (no isolated whine line; low-passed) -> considered for supercharger whine candidate, rejected for unclear reference
+diagnosis:
+  pitch_mapping: correct in base; firing order freq = rpm/60*cyl/2 from simulator engineRpm; harmonics on expected orders at all rpm; reference shift points consistent with gearing -> no rpm/shift/physics change
+  lfa_huracan_high_rpm: base full-load intake roar (bandpassed noise modulated by intake pulses) becomes continuous at high rpm and dominates: LFA 8500 rpm WOT: intake off -> rms -19.6 -> -27.6 dB, floor -28.4 -> -40.7; rasp minor; huracan 8000 rpm: intake +6 dB; base floor rises with rpm (LFA pull bands -32.5/-23.0/-21.4) = opposite of references; identical cylinders -> only firing-order multiples; bank order 2.5 cancels in mono (dual exhaust antiphase)
+  ttrs_low_rpm: base muffler opening gated smoothstep(fill)*clamp(rpm/red+0.25) -> heavy vs light at 1900-2800 rpm differ in level only; 550-850 Hz share heavy -24.7 vs light -26.2 (1.5 dB)
+  owner_turbo_cars: already tonal at high rpm (floor -47..-54 dB), not affected
+changes (commit 2a01235):
+  src/audio/dsp/types.ts: EngineVoicing.howl? {hz,q,db,fromRev,noiseCut,intake}, EngineVoicing.flap? {hz,q,db,openLoad,openDb}
+  src/audio/dsp/engine.ts:
+    howl: parallel bandpass L(hz) R(hz*1.03) gain (10^(db/20)-1)*howlAmt; howlAmt = onepole30ms(smoothstep(fromRev,1,rev)*smoothstep(0.25,0.9,fillEff)); tonal = 1-noiseCut*howlAmt multiplies rasp (both banks), intake roar, block mech noise; airbox pulse gain *(1+intake*howlAmt)
+    flap: load=max(fillEff,thrEff); open if load>openLoad, close if load<openLoad-0.15; flapPos onepole 80 ms; parallel bandpass L(hz) R(hz*1.04) gain (10^(db/20)-1)*flapPos; broadband *(1+(10^(openDb/20)-1)*flapPos); muffler corner opening = max(rpm/load opening, 0.7*flapPos) (per block); primed at voice start from initial fill/throttle
+    invariance: fields absent -> multiplications by exactly 1, no extra RNG draws, filters not created -> sample-identical output (verified)
+  src/audio/voicing.ts: CarNote.howl/flap/imbalance; firingSlots = layoutSlots (old body) + imbalance pattern weight*(1+0.12*imb*strength[k%16]), delayS += 0.22ms*imb*timing[k%16]; header note on tuned voices
+    lfa: imbalance 1.6, howl {hz 370, q 2, db 10, fromRev 0.45, noiseCut 0.85, intake 1}
+    huracan: imbalance 1.2, howl {hz 335, q 1.8, db 8, fromRev 0.45, noiseCut 0.7, intake 0.8}
+    ttrs: flap {hz 690, q 3, db 10, openLoad 0.55, openDb 0}
+    rs3: unchanged on purpose (same family + documented flap, no stock 8Y low-rpm reference)
+  src/audio/calibration.generated.ts (npm run generate:audio): ttrs -7.66 -> -10.46, lfa -14.49 -> -14.13, huracan -13.92 -> -13.75; others unchanged
+  src/audio/scenarios.ts: VoiceScenarioId idle|low-cruise|rollon-light|rollon-heavy|full-pull; fixedGearDrive(spec,gear,startRpm,maxS,pedal,stop,upshiftAt) manual-mode hold; ROLL_ON_GEAR 3, ROLL_ON_START 0.25*red (>=1.5*idle), ROLL_ON_END 0.62*red, pedals light 0.35 heavy 1.0; full-pull gear 2 from 0.3*red, manual upshift at 0.985*red, 1.4 s, lift 2.5 s; VOICE_SCENARIO_IDS
+  src/audio/__tests__/sound.test.ts (+5): howl LFA/Huracan at 0.94*red WOT floor < -33 and < untuned-5, max(2.5,5)=0, min > -6, order3.5 > -30 (measured lfa -45.9 vs untuned -25.5; huracan -40.4 vs -28.3); part throttle 0.9*red equals untuned within 1 LU (measured 0.00); ttrs 3rd 1900-2800 rpm 550-850 share heavy-closed > 5 (7.7), heavy-light > closed gap + 6 (9.1 vs 1.4), light/cruise/idle sample-identical to no-flap; only {lfa,huracan,ttrs} carry howl/flap, owner cars none
+  scripts/audio-review/voices.mjs + voices-harness.ts + voices.html (new): copies base src/audio (git show) to legacy-base/audio (imports repointed), renders both through app AudioWorklet voice + trim + bus (ambience, true-peak limiter) in OfflineAudioContext, Chromium; outputs docs/audio-review/rev-range/{clips/*.mp3 (-20 LUFS, 128k, 48 kHz), spectra/*.jpg (canvas, before/after + rpm/pedal trace), measurements.md}, scripts/audio-review/out/voices/voices.json; measures pre-limiter LUFS, TP, clicks/dropouts (app-check criteria), clipped samples, sample identity, order bands (full throttle), band shares
+  scripts/audio-review/app-check.mjs: --only rev-range (LFA, Huracan, TT RS in Live Drive: idle, 35 % pedal, W held 6 s, lift, Manual 4 downshifts then 35 % and 100 % roll-on same gear) -> app-check-rev-range.json
+  scripts/audio-review/reference/ (new, optional): spec_lib.py, track.py (Viterbi half-order comb rpm tracker + order levels/floor), compare.py, envelope.py, README with commands
+  eslint.config.js: ignore scripts/audio-review/{legacy,legacy-base,out}/**; scripts/audio-review/.gitignore += legacy-base/
+  docs: docs/audio-review/rev-range/README.md (references, diagnosis, windows, spectra, clips, regressions, listening checks), README.md "Rev range" bullet, docs/audio-review/README.md pointer note
+results (browser renders, Chromium 158.0.8127.88, final output, full-throttle frames, re strongest half order):
+  lfa_full_pull: floor 4050-5940 -32.5->-34.0, 5940-7470 -23.0->-31.6, 7470-9300 -21.4->-34.7; order2.5 -22.6->-13.8, -15.0->-4.9, -12.6->-1.1; other half orders 1-4 now -12..-29 (cabin ref 1-3 within ~10 dB -> richer low-order comb not matched = open)
+  huracan_full_pull: floor 3825-5610 -32.5->-32.9, 5610-7055 -23.7->-30.0, 7055-8800 -23.1->-32.9; order2.5 -23.0->-16.4, -17.1->-6.9, -13.0->-3.4
+  ttrs: rollon 3rd 1900-2800 rpm 550-850 share heavy -24.7->-17.1, light -26.2->-26.2; full pull order7.5 +8..+11 dB 4620-7300, floor +1.6..+3.3 dB
+  windows: lfa WOT from ~4000 rpm (0.45 red), strongest 6000-9000; huracan WOT from ~3800, strongest 5600-8700; ttrs load>=0.55 any rpm, measured low-rpm window 1900-2800 rpm 3rd; part load/idle/cruise/lift: lfa <=+0.6 LU, huracan idle/cruise/light <=0.3 LU lift-off 0.6 LU, ttrs character identical but -2.8 LU (trim)
+  levels_pre_limiter (LUFS before->after): lfa idle -37.0->-36.7, cruise -33.7->-33.3, light -30.7->-30.1, heavy -22.4->-21.9, pull -20.3->-20.2; huracan -36.7->-36.5, -34.4->-34.2, -30.9->-30.6, -22.2->-21.9, -20.4->-20.4; ttrs -33.2->-36.0, -31.6->-34.4, -27.9->-30.7, -19.9->-20.4, -21.1->-20.9
+  dynamics (sound.test idle/cruise/liftOff re -20 LUFS): ttrs -13.6/-9.8/-10.8 -> -16.4/-12.6/-13.6 (cruise now roster minimum; previous min -12.2), lfa -17.6/-8.9/-19.7 -> -17.0/-8.4/-19.2, huracan -17.2/-8.7/-13.8 -> -16.9/-8.3/-14.4
+  clips: 30 mp3 (3 targets x 5 scenarios x before/after), measured -20.4 LUFS each (mp3 encode), TP <= -4.6 dBFS after normalization
 verification:
-  tested_sha: code 24b1a68 (build-fix = vite build of that tree); before = 56b2eec code (build of a2ee9a1)
-  matrix (16 runs, page errors 0 all, reached 35/35 all; matchMedia false full / true reduced):
-    56b2eec chromium full park/drive: 0/35, moving min/med 47/47, geo-between min 17/16, follow min 22, maxStep 0.182, speeds during drive >= 2
-    56b2eec webkitgtk full park: 0/35, moving 21/32, geo min 5, follow 4, maxStep 0.365; drive: 0/35, 12/15, 3, 2, 0.417
-    56b2eec chromium reduced park/drive: 32/35 fail; dimmed 22/32, first-new-frame opacity 1 in 32/32, swipe dimmed 1/11
-    56b2eec webkitgtk reduced park/drive: 32/35 fail; same 22/32, 32/32, 1/11
-    fix chromium full park: 0/35, 47/47, geo 16, follow 16, 0.182; drive: 0/35, 47/47, 17, 22, 0.182
-    fix webkitgtk full park: 0/35, 22/32, geo 4, follow 4, 0.289; drive: 0/35, 12/15, 3, 2, 0.452
-    fix chromium reduced park/drive: 0/35; dimmed 32/32, flash 0/32, swipe dimmed 11/11, min opacity 0.35
-    fix webkitgtk reduced park/drive: 0/35; dimmed 32/32, flash 0/32, swipe dimmed 11/11, min opacity 0.35
-    note: webkitgtk software render under Xvfb ~50 fps parked / ~22 fps driving -> fewer frames than iPad
-  painted_frames (webkitgtk parked videos, 60 fps x11grab, brightness gain + shape residual):
-    reduced 56b2eec: 33 changes, 33 with full-opacity frame before dim (183 frames), 25 stale-shape (103 frames)
-    reduced fix: 34 changes, flash 0, dimmed 34, shape mismatch 2 = next+prev and swipe+back double switches (visually confirmed transition 30)
-    full: painted steps per change median 15 both, min 11 before / 8 after
-  bbox_probe (webkitgtk reduced, speed text getBBox in click task): 56b2eec font 112 bbox h 79.7 ratio 0.712 stale until opacity change; font-size as CSS style: stale; css-only 0s: ratio ~1.21 sync; fix: ratio ~1.21 sync + stage opacity 0.35 same commit
-  captures: docs/cluster-review/ipad-morph/{reduced-arrow-before-after.png (central->digital), reduced-swipe-before-after.png, full-acc-to-first-parked-before-after.png, full-acc-to-first-driving-before-after.png}; same scripted input, matched by onset frame, WebKitGTK
-  npm_run_check: PASS on tree == 24b1a68 src (Node 22.23.5): typecheck, lint, vitest 56 files passed + 2 skipped / 1695 tests passed + 2 skipped (62844c9 per Codex.md: 1686 -> +9 morph.ui), vite build (pre-existing chunk-size warning)
-  git_diff_check: clean
-  motion_check_fix_build (scripts/cluster-review/motion-check.mjs, Chromium, dist from npm run check): 32/32 all passed; settle spread next 779-786, swipe 695-703, rapid 743-766, reversal 698-714, interrupted 765-778 ms over 60/120/144 Hz steady + jitter 0.35/drop 0.15; backwards 0; jump/bound <= 0.501; live true; reduced 60/144 Hz intermediate 0
-  viewport_check_fix_build (viewport-check.mjs, Lexus IS 200t default): 66/66 all passed; paddles inside + hit-testable all layouts AD off/on at 1024x768/1133x744/768x1024/744x1133/1280x800/1440x900; no h-scroll; touch swipe 4->0 switches + vertical drag keeps layout and scrolls page at every size
-unavailable:
-  - native iPad Safari + Chrome, Reduce Motion off and on: not run (no device); all acceptance items on native iPad unverified
-  - matchMedia('(prefers-reduced-motion: reduce)') on owner's iPad: not read; inferred true from recording
-  - real finger on WebKit: WebKitGTK WebDriver touch actions -> mouse pointer events (pointerType mouse); touch path exercised only in Chromium emulation (pointerType touch) and jsdom
-  - 120 Hz ProMotion: not available; refresh independence via jsdom 60 vs 120 Hz + spring closed form
-owner_report_2026-12-03 (chat, after PR #20 opened): with iPad Reduce Motion still on, swiping "didn't work" (= low-motion switch); after turning Reduce Motion off the morph/swipe worked ("the reduce motion worked") -> cause confirmed by owner on device; browser (Safari/Chrome), deployed commit and Reduce-Motion-on appearance not reported
-owner_decision: if Reduce Motion is on, the morph stays off by design (acceptance keeps low-motion switch); in-app override offered, not requested, not implemented
-followup (owner: "fix everything mentioned in codex.md and make it all together when I merge pr20"):
-  scope: Codex.md@2ed79d4 P3 cluster_morph_keeps_moving_after_reduce_motion_enabled; PR #19 Codex.md@a2ee9a1 P2 taycan_rolling_full_throttle_kickdown_differs, P3 drive_mode_applies_before_logical_input_time; Codex.md itself untouched (Codex clears it)
-  P3_cluster_reduce_toggle:
-    cause: pending rAF `frame` kept sampling spring after reduce turned on (reduced only gated later apply() calls); reduced drag kept fractional dragPos on screen
-    Cluster.tsx: usePrefersReducedMotion returns [reduced, live ref]; ref set in MQL change listener before React renders; run() frame: if live ref && phase spring -> requestAnimationFrame(frame) without setPos (no travel; resumes if switched off before render); showAt(p, now) = setPos + setFade(FADE_FROM) + setFadeFrom(now) when p !== shown (reused by apply); useLayoutEffect on reduced false->true: spring -> cancel rAF, jump(m, m.target), showAt(target), report; drag -> showAt(dragBase) (release then decides via reduced apply: on -> next w/ fade, back -> unchanged, cancel -> unchanged); onPointerMove also checks live ref
-    tests (morph.ui.test.tsx +2, both fail on 24b1a68): in-flight morph arrow 0->1, dot 0->4, arrow prev with MQL event + rAF before React render (same act): first commit integer pos == target, opacity FADE_FROM, 0 fractional frames after, 1 geometry, queue empty, dot aria-current + onLayoutChange == target, next press instant; mid-swipe toggle: pos snaps to 0 dimmed, later moves keep 0, release after swipe on -> 1 faded, back+hold -> 0, pointercancel -> 0; dot + changes agree
-    browser: scripts/cluster-review/reduce-toggle-check.mjs (new; Chromium 158 prod build, emulateMedia reduce part-way, CDP touch): 24b1a68 4/4 FAIL fractional-after-reduced 33/53, 36/55, 26/80, 29/84; this tree 4/4 ok 0/53, 0/53, 0/72, 0/88; end layout/target/dot = intended; page errors 0
-  P2_taycan_kickdown:
-    cause: simulator.ts two-speed Normal 2->1 required timeSinceShift > 0.4; Sport none -> 100% pedal at 36 km/h 0.10 s after shift: Sport 2->1 step 0, Normal step 299
-    simulator.ts: Normal deep-pedal (>= TWO_SPEED_FIRST_PEDAL 0.8, speed < 0.6 x upshift speed) -> startShift(1) without cooldown; light-load rules unchanged (start in 2 below 0.8 pedal, back to 2 after 1 s < 0.45, Sport >0.5 first schedule)
-    tests (driveMode.test.ts +2): rollingFullThrottle(spec, mode, kmh, sinceShiftS): shared Normal drive-away pedal 0.4 to kmh, then mode, optional timeSinceShift seed, pedal 1; Taycan 36 km/h since 0.1/0.39/0.6/natural: gear 2, first shift '0: 2->1' both, shifts + trace (speed, gear, rpm every 50 ms) identical (fails on old: '299: 2->1'); all 85 playable cars 45 km/h since 0.1/natural 2.5 s: identical (4.3 s runtime)
-    stepped/CVT/virtual: no change needed (at pedal 1 every mode-dependent term collapses: upshiftRpm wot >= 0.9, minAfter >= 0.9, eco < ECO_MAX_PEDAL, downshiftRpm WOT, confirmDownshift >= 0.85 immediate; CVT none) -> confirmed by the all-cars test
-    unchanged: from-rest WOT identical trace test, cruise Taycan Normal 2 / Sport 1, cruise report test
-  P3_drive_mode_timing:
-    cause: useDriveSimulation render-time `loop.sim.driveMode = driveMode` (also shiftMode, setVirtualShift) -> applied before owed backlog steps
-    useDriveSimulation.ts: render-time writes removed; new loop gets driveMode + setVirtualShift(virtualShift) at creation (shiftMode via constructor) before first step; effects [shiftMode|driveMode|virtualShift, command] -> command(l => ...) = scheduler.command at performance.now() (immediate when no backlog, queued to logical time otherwise), as gap policy; DriveSnapshot + shiftMode, driveMode (in effect in sim)
-    tests: driveScheduler.test.ts +1: Lexus pedal 0.3, Sport at 132 s: continuous vs 120 s backlog + queued command: switch 132.000 vs 131.999 s, distance diff 0.027 m (< v x 1.5 ms), speed < 1e-3, gear 7 both; immediate write (old) switched at 17 s -> 3641.6 vs 2911.6 m, gear 6; useDriveSimulation.modes.test.tsx (new, renderHook, stubbed clock/rAF/timers): saved sport from first render (timeS 0), change w/o backlog immediate, new car keeps modes; 120 s backlog + rerender sport/manual + queued command refresh -> snapshot still normal/auto, timeS < 4; one frame drains -> sport/manual, timeS > 120 (fails with old render-time write: 'sport' vs 'normal')
-    docs: docs/drive-modes/README.md Taycan paragraph + "When a change applies" + checks list
-  verification_followup:
-    npm_run_check: PASS (Node 22.23.5): typecheck, lint, vitest 57 files passed + 2 skipped / 1702 tests passed + 2 skipped (+7: morph.ui 2, driveMode 2, driveScheduler 1, modes hook 2), vite build (pre-existing chunk-size warning)
-    git_diff_check: clean
-    browser_on_new_dist (Chromium 158): reduce-toggle-check 4/4; morph-check full 0/35 fail, reduced 0/35 fail; motion-check all passed (settle next 762-781, swipe 685-706, rapid 726-764, reversal 693-722, interrupted 735-773 ms); viewport-check 66/66 all passed
-    not_run: WebKitGTK for the toggle (GTK reduce setting not switchable mid-run here); native iPad (none)
+  npm_run_check: PASS on 2a01235 (Node 22.23.5): typecheck, lint, vitest 57 files passed + 2 skipped / 1707 tests passed + 2 skipped (+5 vs 1702), vite build (pre-existing chunk-size warning)
+  git_diff_check: clean (66cfe71..2a01235 and working tree)
+  identity_offline: all 86 voices (incl ioniq #virtual) base vs 2a01235, 6 s timeline idle/part/WOT sweep into fuel cut/upshift/lift/light downshift: 83 identical (max |d| 0), changed = lfa, huracan, ttrs only
+  identity_browser: is200t + superb x 5 scenarios, rs3/carrera-gt/911-gt3/s2000 x (heavy roll-on, pull), mclaren-f1 pull: max sample difference 0
+  artefacts_browser (34 cases): dropouts 0, clipped 0, max TP -6.6 dBTP; clicks 0 for targets/owner/rs3/carrera/f1; 911 GT3 405-461 and S2000 540-1292 detector hits identical before/after (pre-existing sharp pulses, unchanged)
+  in_app (dist from npm run check on 2a01235, app-check --only rev-range, Chromium headless, worklet voices 2, main-thread nodes 0): lfa/huracan/ttrs all phases clicks 0 dropouts 0, page errors 0, max TP -7.6 dBTP; manual same-gear full vs light roll-on +14.8 (lfa) +15.4 (huracan) +12.2 (ttrs) LU (first run on pre-comment tree: also 0 clicks/dropouts/errors, TP <= -7.5)
+  reproducibility: re-running voices.mjs on 2a01235 regenerates committed clips/spectra/measurements byte-identical (git status clean)
+unavailable_or_pending:
+  - human listening: none possible (no headphones/speakers/device); all evidence measured; listening sequence in docs/audio-review/rev-range/README.md#listening-checks-still-needed (blocks: perceptual sign-off of howl/flap character; needs: Eason listening ~10 min)
+  - native iPad Safari playback: not run (no device)
+  - stock light-vs-heavy same-gear reference recordings: none found for TT RS (contrast in reference = idle/stationary vs full-load drive-away); RS 3 8Y low-rpm reference: none -> RS 3 left unchanged
+  - commons stock Huracan Performante (NewsTechCars) and Audi RS3/TT RS clips: download blocked (HTTP 429 from upload.wikimedia.org)
+  - LFA cabin low-order comb (orders 1-3 within ~10 dB) not reproduced; possible follow-up after listening
+owner_decisions_open:
+  - TT RS closed-flap phases 2.8 LU quieter in app (level-match consequence); keep, or ask for a softer flap (lower db) to narrow it
+  - merge of draft PR left to Eason
 ```

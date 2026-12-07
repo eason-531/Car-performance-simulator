@@ -206,7 +206,7 @@ which the level matching removes.
   - Click detector: 0 for every target, owner car, RS 3, Carrera GT and McLaren F1.
   - The 911 GT3 and S2000 renders trip it (405–1,292 hits), identically before and after. These are their sharp
     induction/exhaust pulses at high rpm, not an artefact of this change, and are left as they were.
-- **In the app** (`app-check.mjs --only rev-range`, production build, Chromium; LFA, Huracán Performante and TT RS in
+- **In the app** (`app-check.mjs --only rev-range`, production build of the tested commit, Chromium; LFA, Huracán Performante and TT RS in
   Live Drive): idle, light pedal, a full-throttle pull through the gears, lift-off, then Manual light and
   full-throttle roll-ons in the same gear. 0 clicks, 0 dropouts, 0 page errors; final-output true peak ≤ −7.5 dBTP.
 
