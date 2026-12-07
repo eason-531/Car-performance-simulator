@@ -8,6 +8,7 @@
 schema: claude-change-log/v1
 branch: claude/charming-feynman-iq6guz (from origin/main 66cfe71 = PR #20 merge; log cleared per Rule 3)
 pr_base: main
+pull_request: https://github.com/eason-531/Car-performance-simulator/pull/21 (draft; merge left to Eason)
 base_choice: latest audio = main 66cfe71 (PR #15 powertrain rebuild merged 2026-11-30; after it only 56b2eec touched src/audio: scenarios.ts recordDrive driveMode param + its test); open PRs at start: #19 only (dashboard, stacked, superseded by merged #20); no open audio PR; unmerged remote branches: claude/upbeat-volta-401qlz (docs only), none audio
 codex_md: untouched; content = PR #20 branch review (merged); its open items (physical iPad checks) outside this scope
 scope: owner request 2026-12-07: refine engine sound across rev range; batch = high-rpm howl (Lexus LFA, Lamborghini Huracan Performante) + low-rpm load resonance (Audi TT RS) ; regression = Lexus IS200t, Skoda Superb; related voices checked
