@@ -11,6 +11,7 @@ import { integratedLoudness } from '../loudness';
 import { soundProfile } from '../profile';
 import { applyGainDb, createSynth, renderTimeline, seedFor, type TimedControls } from '../render';
 import { PADDLE_PEDALS, PADDLE_REQUESTS, recordDrive, scenario, type ScenarioId } from '../scenarios';
+import type { EngineVoicing } from '../dsp/types';
 import { TruePeakLimiter } from '../dsp/limiter';
 import { isOwnerVoiced, voicingFor, voicingKey } from '../voicing';
 
@@ -309,6 +310,113 @@ describe('owner cars: downshifts and shift handoff', () => {
       const b = blips(spec, 'paddle-downshifts');
       expect(b.length).toBeGreaterThanOrEqual(3);
       for (const x of b) expect(x.riseDb, spec.id).toBeGreaterThan(3);
+    }
+  });
+});
+
+/** Half-order levels of a steady render (mono) relative to its strongest half order, and the median between-order floor, dB. */
+function orderProfile(x: Float32Array, rpm: number): { level: (order: number) => number; floorDb: number } {
+  const { power, binHz } = powerSpectrum(x);
+  const h = rpm / 60;
+  const peak = (hz: number) => {
+    let m = 0;
+    for (let i = Math.max(1, Math.round((hz - 3) / binHz)); i <= Math.round((hz + 3) / binHz); i++) m = Math.max(m, power[i]);
+    return m;
+  };
+  const orders = Array.from({ length: 24 }, (_, k) => 0.5 * (k + 1)).filter((o) => o * h < 3000);
+  const top = Math.max(...orders.map((o) => peak(o * h)));
+  const between = orders.map((o) => (o + 0.25) * h).filter((hz) => hz > 80 && hz < 3000).map((hz) => {
+    const bins: number[] = [];
+    for (let i = Math.round((hz - 0.1 * h) / binHz); i <= Math.round((hz + 0.1 * h) / binHz); i++) bins.push(power[i]);
+    return bins.sort((a, b) => a - b)[Math.floor(bins.length / 2)];
+  }).sort((a, b) => a - b);
+  return { level: (o) => 10 * Math.log10(peak(o * h) / top), floorDb: 10 * Math.log10(between[Math.floor(between.length / 2)] / top) };
+}
+
+/** Render a voicing (optionally modified) through the controls of a scripted scenario, with the car's trim. */
+function renderWith(spec: VehicleSpec, voicing: Voicing, id: ScenarioId) {
+  const sc = scenario(spec, id);
+  const mapper = new FrameMapper(soundProfile(spec));
+  const timeline = sc.frames.map((f) => ({ t: f.t, controls: mapper.controls(f.frame, f.t) }));
+  const out = renderTimeline(createSynth(voicing, RATE, seedFor(voicingKey(spec))), timeline, sc.durationS, RATE);
+  applyGainDb(out, loudnessTrimDb(spec));
+  return { sc, audio: out };
+}
+
+describe('rev range: high-rpm howl (LFA, Huracán) and the load-opened flap (TT RS)', () => {
+  const byId = (id: string) => PLAYABLE.find((s) => s.id === id)!;
+  const LFA = byId('2012-lexus-lfa-us-coupe-rwd-6amt');
+  const HURACAN = byId('2018-lamborghini-huracan-performante-lp-640-4-us-coupe-awd-7dct');
+  const TTRS = byId('2018-audi-tt-rs-coupe-us-coupe-awd-7dct');
+  const engine = (spec: VehicleSpec) => voicingFor(spec) as EngineVoicing;
+  /** The same voicing without one tuning field. */
+  const without = (v: EngineVoicing, key: 'howl' | 'flap'): EngineVoicing => {
+    const copy = { ...v };
+    delete copy[key];
+    return copy;
+  };
+  const steadyMono = (spec: VehicleSpec, v: Voicing, c: Partial<Controls>) =>
+    mono(renderTimeline(createSynth(v, RATE, seedFor(voicingKey(spec))), steady(c, 1.9), 1.9, RATE)).subarray(Math.round(0.5 * RATE));
+
+  it.each([[LFA, 0.94], [HURACAN, 0.94]] as const)('%s howls near the red line at full load: tonal, with the bank order next to the firing order', (spec, at) => {
+    const v = engine(spec);
+    const rpm = at * v.redlineRpm;
+    const full = orderProfile(steadyMono(spec, v, { rpm, throttle: 1, map: v.maxMapBar }), rpm);
+    // Without the tuning (same cylinders) the intake roar and flow noise fill the gaps between the orders.
+    const untuned = without(v, 'howl');
+    const plain = orderProfile(steadyMono(spec, untuned, { rpm, throttle: 1, map: v.maxMapBar }), rpm);
+    expect(full.floorDb, spec.id).toBeLessThan(-33);
+    expect(full.floorDb, spec.id).toBeLessThan(plain.floorDb - 5);
+    // A V10's bank order (2.5) and firing order (5) lead; the half orders between them are heard too.
+    expect(Math.max(full.level(2.5), full.level(5)), spec.id).toBeCloseTo(0, 5);
+    expect(Math.min(full.level(2.5), full.level(5)), spec.id).toBeGreaterThan(-6);
+    expect(full.level(3.5), spec.id).toBeGreaterThan(-30);
+  });
+
+  it('the howl needs load: at the same rpm, part throttle renders as the untuned voice would within 1 LU', () => {
+    for (const spec of [LFA, HURACAN]) {
+      const v = engine(spec);
+      const untuned = without(v, 'howl');
+      const c = { rpm: 0.9 * v.redlineRpm, throttle: 0.12, map: 0.32 };
+      const a = integratedLoudness([steadyMono(spec, v, c)], RATE);
+      const b = integratedLoudness([steadyMono(spec, untuned, c)], RATE);
+      expect(Math.abs(a - b), spec.id).toBeLessThan(1);
+    }
+  });
+
+  it('TT RS: the flap opens under load at low rpm and adds its 550–850 Hz resonance; the light roll-on and the low-rpm cruise in the same gear are unchanged', () => {
+    const v = engine(TTRS);
+    const closed = without(v, 'flap');
+    expect(v.flap).toBeDefined();
+    // Same gear (3rd), same rpm window (1,900–2,800 rpm), light vs heavy pedal.
+    const window = (sc: ReturnType<typeof scenario>) => {
+      const inBand = sc.frames.filter((f) => f.t > 1 && f.frame.rpm >= 1900 && f.frame.rpm <= 2800);
+      return [inBand[0].t, inBand[inBand.length - 1].t] as const;
+    };
+    const share = (id: ScenarioId, voicing: Voicing) => {
+      const { sc, audio } = renderWith(TTRS, voicing, id);
+      return bandShareDb(slice(mono(audio), ...window(sc)), 550, 850);
+    };
+    const heavy = share('rollon-heavy', v);
+    const light = share('rollon-light', v);
+    const heavyClosed = share('rollon-heavy', closed);
+    const lightClosed = share('rollon-light', closed);
+    expect(heavy - heavyClosed).toBeGreaterThan(5);
+    expect(heavy - light).toBeGreaterThan(lightClosed - heavyClosed + 6);
+    for (const id of ['rollon-light', 'low-cruise', 'idle'] as const) {
+      expect(renderWith(TTRS, v, id).audio[0], id).toEqual(renderWith(TTRS, closed, id).audio[0]);
+    }
+  });
+
+  it('only the batch carries the tuning: every other voice (owner cars included) has no howl or flap', () => {
+    const tuned = PLAYABLE.filter((s) => {
+      const v = voicingFor(s);
+      return v.kind === 'engine' && (v.howl || v.flap);
+    }).map((s) => s.id).sort();
+    expect(tuned).toEqual([LFA.id, HURACAN.id, TTRS.id].sort());
+    for (const spec of [lexusIs200t2016Tw, skodaSuperbCombiLk280]) {
+      const v = voicingFor(spec) as EngineVoicing;
+      expect(v.howl === undefined && v.flap === undefined, spec.id).toBe(true);
     }
   });
 });

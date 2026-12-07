@@ -13,6 +13,11 @@ import { soundProfile, type SoundProfile } from './profile';
  * the transmission type. Published exhaust dimensions are not available for
  * any car, so pipe lengths and muffler corners are family estimates. The two
  * owner cars are voiced individually (see OWNER_VOICINGS).
+ *
+ * Three family voices are tuned against stock-car recordings measured for the
+ * rev-range review (docs/audio-review/rev-range): the Lexus LFA and Lamborghini
+ * Huracán Performante howl near the red line under load (`howl`, `imbalance`),
+ * and the Audi TT RS's load-opened exhaust flap adds its resonance (`flap`).
  */
 
 type Character = 'refined' | 'standard' | 'sport' | 'track' | 'muscle' | 'hyper';
@@ -36,6 +41,16 @@ interface CarNote {
   sc?: readonly [order: number, level: number];
   /** Exhaust system length, m (long trucks/sedans lower the drone). */
   system?: number;
+  /** High-rpm induction/collector tuning (see EngineVoicing.howl). */
+  howl?: EngineVoicing['howl'];
+  /** Load-opened exhaust flap (see EngineVoicing.flap). */
+  flap?: EngineVoicing['flap'];
+  /**
+   * Cylinder-to-cylinder variation beyond the manufacturing spread (1 = pulse strength ±12 %, runner timing up to
+   * 0.22 ms): every half order of the 720° cycle is heard, not only the firing orders, and a V engine's bank order
+   * no longer cancels in a mono mix.
+   */
+  imbalance?: number;
 }
 
 /** Engine-family character per playable car (owner cars are voiced in full below). */
@@ -85,7 +100,7 @@ const NOTES: Record<string, CarNote> = {
   '2000-honda-s2000-us-conv-rwd-6mt': { character: 'track', intake: 0.85, blip: 0.4 },
   '2023-nissan-z-performance-9at-us-coupe-rwd-9at': { character: 'sport', pops: 0.2, blip: 0.5 },
   '2018-nissan-gt-r-track-edition-us-coupe-awd-6dct': { character: 'sport', blat: 0.4, bov: 0.4, flutter: 0.15, whistle: 0.6, pops: 0.2 },
-  '2018-audi-tt-rs-coupe-us-coupe-awd-7dct': { character: 'sport', pops: 0.6, blat: 0.9, blip: 0.8 },
+  '2018-audi-tt-rs-coupe-us-coupe-awd-7dct': { character: 'sport', pops: 0.6, blat: 0.9, blip: 0.8, flap: { hz: 690, q: 3, db: 10, openLoad: 0.55, openDb: 0 } },
   '2018-alpine-a110-premiere-edition-it-coupe-rwd-7dct': { character: 'sport', pops: 0.6, blat: 0.7 },
   '2023-bmw-m2-carbon-package-6mt-us-coupe-rwd-6mt': { character: 'sport', pops: 0.4, blip: 0.6 },
   '2022-porsche-718-cayman-gt4-rs-us-coupe-rwd-7dct': { character: 'track', intake: 1, pops: 0.3, blat: 0.5, blip: 0.9 },
@@ -101,9 +116,9 @@ const NOTES: Record<string, CarNote> = {
   '2018-alfa-romeo-stelvio-quadrifoglio-us-suv-awd-8at': { character: 'sport', pops: 0.5, blip: 0.5, blat: 0.3 },
   '2021-porsche-macan-gts-us-suv-awd-7dct': { character: 'sport', pops: 0.6, blat: 0.5, blip: 0.8 },
   '2021-ford-f-150-raptor-supercrew-37-performance-package-us-pickup-4wd-10at': { character: 'standard', whoosh: 0.5, system: 4.2 },
-  '2012-lexus-lfa-us-coupe-rwd-6amt': { character: 'track', intake: 1, blat: 1, blip: 1, pops: 0.25 },
+  '2012-lexus-lfa-us-coupe-rwd-6amt': { character: 'track', intake: 1, blat: 1, blip: 1, pops: 0.25, imbalance: 1.6, howl: { hz: 370, q: 2, db: 10, fromRev: 0.45, noiseCut: 0.85, intake: 1 } },
   '2018-mclaren-720s-coupe-us-coupe-rwd-7dct': { character: 'hyper', pops: 0.4, blat: 0.7, whoosh: 0.6, bov: 0.4 },
-  '2018-lamborghini-huracan-performante-lp-640-4-us-coupe-awd-7dct': { character: 'track', intake: 0.8, pops: 0.7, blat: 0.8, blip: 1 },
+  '2018-lamborghini-huracan-performante-lp-640-4-us-coupe-awd-7dct': { character: 'track', intake: 0.8, pops: 0.7, blat: 0.8, blip: 1, imbalance: 1.2, howl: { hz: 335, q: 1.8, db: 8, fromRev: 0.45, noiseCut: 0.7, intake: 0.8 } },
   '2017-acura-nsx-us-coupe-awd-9dct': { character: 'sport', intake: 0.5, blat: 0.4, blip: 0.7 },
   '2021-ferrari-sf90-stradale-assetto-fiorano-us-coupe-awd-8dct': { character: 'hyper', pops: 0.3, blat: 0.7, blip: 0.9 },
   '2008-bugatti-veyron-16-4-us-coupe-awd-7dct': { character: 'hyper', whoosh: 0.8, bov: 0.7, flutter: 0.25, blat: 0.3, blip: 0.6 },
@@ -148,6 +163,19 @@ const ms = (x: number) => x / 1000;
 
 /** Firing slots for an engine layout: even spacing, bank routing that gives each family its pulse pattern. */
 function firingSlots(p: SoundProfile, note: CarNote | undefined): { slots: FiringSlot[]; dualExhaust: boolean; crossFeed: number } {
+  const base = layoutSlots(p, note);
+  const imbalance = note?.imbalance ?? 0;
+  if (imbalance <= 0) return base;
+  // Fixed per-cylinder pattern (pulse strength ±, runner timing +): every half order of the cycle appears.
+  const strength = [0.9, -0.55, 0.35, -1, 0.7, -0.25, 0.15, -0.8, 1, -0.45, 0.5, -0.7, 0.2, -0.3, 0.8, -0.6];
+  const timing = [0, 0.7, 0.25, 1, 0.45, 0.85, 0.1, 0.6, 0.35, 0.95, 0.5, 0.2, 0.75, 0.05, 0.9, 0.4];
+  return {
+    ...base,
+    slots: base.slots.map((s, k) => ({ ...s, weight: s.weight * (1 + 0.12 * imbalance * strength[k % 16]), delayS: s.delayS + ms(0.22 * imbalance * timing[k % 16]) })),
+  };
+}
+
+function layoutSlots(p: SoundProfile, note: CarNote | undefined): { slots: FiringSlot[]; dualExhaust: boolean; crossFeed: number } {
   const n = Math.max(1, p.cylinders);
   const even = (k: number) => k / n;
   const slot = (k: number, bank: 0 | 1, delayMs = 0, weight = 1): FiringSlot => ({ phase: even(k), bank, delayS: ms(delayMs), weight });
@@ -232,6 +260,8 @@ function engineVoicing(spec: VehicleSpec, p: SoundProfile, virtual: boolean): En
       : null,
     supercharger: note?.sc ? { order: note.sc[0], level: note.sc[1] } : p.supercharged ? { order: 18, level: 0.4 } : null,
     pops: note?.pops ?? 0,
+    ...(note?.howl ? { howl: note.howl } : {}),
+    ...(note?.flap ? { flap: note.flap } : {}),
     gearbox: { ...gb, blat: note?.blat ?? gb.blat, blip: note?.blip ?? gb.blip },
     width: dualExhaust ? ch.width : ch.width * 0.6,
     level: 1,

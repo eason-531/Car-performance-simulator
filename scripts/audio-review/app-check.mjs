@@ -12,7 +12,11 @@
  * Every capture is measured per phase: BS.1770 loudness and true peak (ffmpeg), clicks (sample jumps far
  * above the local slope) and dropouts (≥ 10 ms of digital silence between audible audio).
  *
- *   npm run build && node scripts/audio-review/app-check.mjs [--out <dir>]
+ *   npm run build && node scripts/audio-review/app-check.mjs [--out <dir>] [--only fallback|rev-range]
+ *
+ * `--only rev-range`: Live Drive with the Lexus LFA, Lamborghini Huracán Performante and Audi TT RS only (idle, light
+ * pedal, full throttle through the gears, lift-off, then Manual in a low gear: a light roll-on and a full-throttle
+ * roll-on in the same gear), written to app-check-rev-range.json.
  */
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -31,6 +35,8 @@ const SKODA = 'skoda-superb-combi-lk-280';
 const CIVIC = '2022-honda-civic-sport-touring-1-5t-us-hatch-fwd-cvt';
 const TAYCAN = '2020-porsche-taycan-turbo-s-us-sedan-awd-ev2';
 const IONIQ = '2025-hyundai-ioniq-5-n-us-cuv-awd-ev';
+/** Rev-range review cars (`--only rev-range`): high-rpm howl (LFA, Huracán) and the load-opened flap (TT RS). */
+const REV_RANGE = [['2012-lexus-lfa-us-coupe-rwd-6amt', 'lfa'], ['2018-lamborghini-huracan-performante-lp-640-4-us-coupe-awd-7dct', 'huracan-performante'], ['2018-audi-tt-rs-coupe-us-coupe-awd-7dct', 'tt-rs']];
 
 const { preview } = await import(join(root, 'node_modules/vite/dist/node/index.js'));
 const server = await preview({ root, logLevel: 'error', preview: { port: 4199, strictPort: true } });
@@ -238,8 +244,51 @@ const report = { build: 'vite preview (production build)', chromium: browser.ver
 const errorsAll = [];
 /** `--only fallback` re-runs just the AudioWorklet-failure check (written to app-check-fallback.json). */
 const onlyFallback = args.only === 'fallback';
+/** `--only rev-range` runs just the rev-range cars in Live Drive (written to app-check-rev-range.json). */
+const onlyRevRange = args.only === 'rev-range';
 try {
-  if (!onlyFallback) {
+  if (onlyRevRange) {
+    const { page, errors } = await openPage(false);
+    const h = helpers(page);
+    for (const [id, label] of REV_RANGE) {
+      await h.loadCar(id);
+      await h.start();
+      await h.mark('idle');
+      await h.sleep(2000);
+      await h.mark('light pedal 35 %');
+      await h.setPedal(35);
+      await h.sleep(3000);
+      await h.pedal().press('Home');
+      await h.sleep(1500);
+      await h.mark('full throttle (W held): pull through the gears near the red line');
+      await page.keyboard.down('w');
+      await h.sleep(6000);
+      await page.keyboard.up('w');
+      await h.mark('lift-off and coast');
+      await h.sleep(2500);
+      // Manual, 3rd gear at low rpm: a light roll-on, then the pedal to the floor in the same gear.
+      await h.mode('Manual');
+      await h.setPedal(20);
+      await h.sleep(1500);
+      for (let i = 0; i < 4; i++) {
+        await page.keyboard.press('q');
+        await h.sleep(700);
+      }
+      await h.mark('Manual: light roll-on 35 %');
+      await h.setPedal(35);
+      await h.sleep(2500);
+      await h.mark('Manual: full-throttle roll-on in the same gear');
+      await h.pedal().press('End');
+      await h.sleep(2500);
+      await h.pedal().press('Home');
+      await h.mode('Auto');
+      await h.mark('end');
+      await h.sleep(200);
+      report.runs[`drive-${label}`] = await h.stop(`rev-range-${label}`);
+    }
+    errorsAll.push(...errors);
+  }
+  if (!onlyFallback && !onlyRevRange) {
   const { page, errors } = await openPage(false);
   const h = helpers(page);
 
@@ -416,6 +465,7 @@ try {
   }
 
   // AudioWorklet unavailable: the main-thread fallback must still play.
+  if (!onlyRevRange) {
   const fb = await openPage(true);
   const f = helpers(fb.page);
   await f.loadCar(LEXUS);
@@ -429,9 +479,10 @@ try {
   await f.mark('end');
   report.runs['worklet-failure-fallback'] = await f.stop('worklet-failure-fallback');
   errorsAll.push(...fb.errors.map((e) => `fallback page: ${e}`));
+  }
 } finally {
   report.pageErrors = errorsAll;
-  writeFileSync(join(out, onlyFallback ? 'app-check-fallback.json' : 'app-check.json'), JSON.stringify(report, null, 1));
+  writeFileSync(join(out, onlyFallback ? 'app-check-fallback.json' : onlyRevRange ? 'app-check-rev-range.json' : 'app-check.json'), JSON.stringify(report, null, 1));
   for (const [name, run] of Object.entries(report.runs)) {
     console.log(`${name} (${run.seconds} s, worklet voices ${run.worklets}, main-thread nodes ${run.mainThreadNodes})`);
     for (const p of run.phases) console.log(`  ${p.label.padEnd(60)} ${String(p.lufs).padStart(6)} LUFS  TP ${String(p.truePeakDb).padStart(6)}  clicks ${p.clicks}  dropouts ${p.dropouts}  gear ${p.gearAtStart}`);

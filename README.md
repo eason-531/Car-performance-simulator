@@ -307,6 +307,14 @@ browsers without one) from the same values the gauges show.
   character and gearbox handoff. The Lexus IS 200t (8AR-FTS, Aisin 8AT) and
   Škoda Superb 280 (EA888 Gen 3, DQ250 DSG) are voiced individually. Exhaust
   dimensions are estimates, not published data.
+- **Rev range.** Three voices are tuned against stock-car recordings. Near the
+  red line, under load, the Lexus LFA and Lamborghini Huracán Performante howl:
+  their low firing orders sweep into a fixed induction/collector resonance and
+  flow noise gives way to the tonal pulses. The Audi TT RS's exhaust flap opens
+  under load at any rpm and adds its resonance, so a low-rpm full-throttle
+  roll-on sounds different from a light one in the same gear, while cruising
+  stays quiet. References, measurements, spectrograms and level-matched clips
+  are in [`docs/audio-review/rev-range`](docs/audio-review/rev-range/README.md).
 - **Level matching.** Each voice gets a gain so that a full-throttle sweep
   measures the same ITU-R BS.1770 loudness for every car; the gains are
   generated (`npm run generate:audio`) and a test fails if they go stale.
