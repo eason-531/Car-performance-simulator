@@ -78,6 +78,40 @@ export interface EngineVoicing {
   supercharger: { level: number; order: number } | null;
   /** Overrun afterfire (pops and crackle), 0..1. */
   pops: number;
+  /**
+   * High-rpm induction/collector tuning of a high-revving engine (the LFA's and Huracán's howl near the red line).
+   * Under load the low firing orders sweep into a fixed resonance; near the red line the harmonics are spaced
+   * wider than its bandwidth, so one or two of them dominate (a howl rather than a roar), and flow noise gives way
+   * to the tonal pulses. Absent: no change to the voice.
+   */
+  howl?: {
+    /** Resonance centre, Hz, and its sharpness. */
+    hz: number;
+    q: number;
+    /** Peak gain at full load at the red line, dB. */
+    db: number;
+    /** Fraction of the red line where the tuning starts to come in. */
+    fromRev: number;
+    /** How far intake roar, flow rasp and block noise give way at full load at the red line, 0..1. */
+    noiseCut: number;
+    /** Extra induction pulse (tonal intake) gain at full load at the red line, ×. */
+    intake: number;
+  };
+  /**
+   * Load-opened exhaust flap (documented on the Audi TT RS and RS 3: closed, the gas goes through the rear muffler;
+   * open under higher load at any rpm). Open, the straight-through path adds its resonance and the muffler corner
+   * opens. Absent: no change to the voice.
+   */
+  flap?: {
+    /** Resonance of the open path, Hz, its sharpness and peak gain (fully open), dB. */
+    hz: number;
+    q: number;
+    db: number;
+    /** Load at which it opens (it closes again 0.15 below), 0..1. */
+    openLoad: number;
+    /** Broadband gain of the open path (less muffler), dB. */
+    openDb: number;
+  };
   gearbox: {
     handoff: Handoff;
     /** Ignition-cut blat on loaded upshifts, 0..1. */

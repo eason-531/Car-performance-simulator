@@ -138,6 +138,16 @@ export class EngineSynth implements Synth {
   private readonly bovBand: Biquad;
   private readonly clickHp: Biquad;
   private readonly whistleJitter: OnePole;
+  /** Howl and flap resonances (fixed band-passes added in parallel, so their gain can move per sample without zipper noise). */
+  private readonly howlL: Biquad | null;
+  private readonly howlR: Biquad | null;
+  private readonly flapL: Biquad | null;
+  private readonly flapR: Biquad | null;
+  private readonly kFlap: number;
+  private readonly kHowl: number;
+  private howlAmt = 0;
+  private flapPos = 0;
+  private flapOpen = false;
 
   // per-sample smoothing coefficients
   private readonly kRpm: number;
@@ -207,6 +217,15 @@ export class EngineSynth implements Synth {
     this.bovBand = new Biquad(fs, 'bandpass', voicing.turbo?.bovHz ?? 2500, 1.6);
     this.clickHp = new Biquad(fs, 'highpass', 2600, 0.7);
     this.whistleJitter = new OnePole(fs, 6);
+    const howl = voicing.howl;
+    this.howlL = howl ? new Biquad(fs, 'bandpass', howl.hz, howl.q) : null;
+    this.howlR = howl ? new Biquad(fs, 'bandpass', howl.hz * 1.03, howl.q) : null;
+    const flap = voicing.flap;
+    this.flapL = flap ? new Biquad(fs, 'bandpass', flap.hz, flap.q) : null;
+    this.flapR = flap ? new Biquad(fs, 'bandpass', flap.hz * 1.04, flap.q) : null;
+    // The flap actuator swings in about a tenth of a second.
+    this.kFlap = smoothingCoeff(fs, 0.08);
+    this.kHowl = smoothingCoeff(fs, 0.03);
 
     this.kRpm = smoothingCoeff(fs, 0.009);
     this.kThr = smoothingCoeff(fs, 0.014);
@@ -240,6 +259,10 @@ export class EngineSynth implements Synth {
       this.fill = clamp01((this.map - 0.3) / (Math.max(this.v.maxMapBar, ATMOSPHERE) - 0.3));
       this.spool = this.v.turbo ? clamp01((this.map - ATMOSPHERE) / Math.max(0.05, this.v.maxMapBar - ATMOSPHERE)) : 0;
       this.overrun = c.throttle < 0.03 && c.rpm > this.v.idleRpm * 1.4;
+      if (this.v.flap) {
+        this.flapOpen = Math.max(this.fill, this.thr) > this.v.flap.openLoad;
+        this.flapPos = this.flapOpen ? 1 : 0;
+      }
     }
   }
 
@@ -279,8 +302,10 @@ export class EngineSynth implements Synth {
     const sc = v.supercharger;
     this.updateShift();
 
-    // Muffler opens with load (valve / less restriction at high flow): update once per block.
-    const mHz = lerp(v.muffler.closedHz, v.muffler.openHz, smoothstep(0.25, 1, this.fill) * clamp01(this.rpm / v.redlineRpm + 0.25));
+    // Muffler opens with load (valve / less restriction at high flow): update once per block. A load-opened
+    // flap bypasses the rear muffler whatever the rpm.
+    const opening = smoothstep(0.25, 1, this.fill) * clamp01(this.rpm / v.redlineRpm + 0.25);
+    const mHz = lerp(v.muffler.closedHz, v.muffler.openHz, v.flap ? Math.max(opening, 0.7 * this.flapPos) : opening);
     if (Math.abs(mHz - this.mufflerHz) > 4) {
       this.mufflerHz = mHz;
       this.mufflerL.set(mHz, v.muffler.q);
@@ -297,6 +322,11 @@ export class EngineSynth implements Synth {
     const targetMap = Math.max(0.2, c.map);
     const targetCut = c.fuelCut > 0.5 ? 1 : 0;
     const idle = v.idleRpm;
+    const howl = v.howl;
+    const flap = v.flap;
+    const howlPeak = howl ? 10 ** (howl.db / 20) - 1 : 0;
+    const flapPeak = flap ? 10 ** (flap.db / 20) - 1 : 0;
+    const flapBroad = flap ? 10 ** (flap.openDb / 20) - 1 : 0;
 
     for (let i = 0; i < count; i++) {
       this.time += dt;
@@ -414,6 +444,19 @@ export class EngineSynth implements Synth {
       this.phase += cps * dt;
       if (this.phase >= 1) this.phase -= Math.floor(this.phase);
       const firing = !this.overrun && this.cut < 0.5;
+      // High-rpm tuning comes in with rpm and load (fill falls within tens of ms on a lift, so it fades with it).
+      let howlAmt = 0;
+      if (howl) {
+        const target = smoothstep(howl.fromRev, 1, rev) * smoothstep(0.25, 0.9, fillEff);
+        howlAmt = this.howlAmt += (target - this.howlAmt) * this.kHowl;
+      }
+      const tonal = howl ? 1 - howl.noiseCut * howlAmt : 1;
+      if (flap) {
+        // Opens on the driver's demand or manifold load, whatever the rpm; hysteresis stops it chattering.
+        const load = Math.max(fillEff, thrEff);
+        if (this.flapOpen ? load < flap.openLoad - 0.15 : load > flap.openLoad) this.flapOpen = !this.flapOpen;
+        this.flapPos += ((this.flapOpen ? 1 : 0) - this.flapPos) * this.kFlap;
+      }
       // Pumping pulses on overrun; combustion pulses scale with cylinder fill.
       // Game mix: low load and overrun keep presence (about −13 LU at idle rather than a real car's −20),
       // and a gentle rpm compensation stops idle and low-rpm coasting from vanishing.
@@ -487,8 +530,8 @@ export class EngineSynth implements Synth {
 
       // --- exhaust ------------------------------------------------------------
       const flow = (0.35 + 0.65 * fillEff) * (0.45 + 0.8 * rev) * (1 + rough);
-      let x0 = b0 + v.rasp * flow * this.raspHp[0].process(noise.next()) * Math.abs(b0) * 2.6;
-      let x1 = b1 + v.rasp * flow * this.raspHp[1].process(noise.next()) * Math.abs(b1) * 2.6;
+      let x0 = b0 + v.rasp * flow * this.raspHp[0].process(noise.next()) * Math.abs(b0) * 2.6 * tonal;
+      let x1 = b1 + v.rasp * flow * this.raspHp[1].process(noise.next()) * Math.abs(b1) * 2.6 * tonal;
       if (this.crackBank[0] > 1e-4) {
         x0 += this.crackBank[0] * this.crackHp[0].process(noise.next()) * 1.4;
         this.crackBank[0] *= this.dCrack;
@@ -519,18 +562,29 @@ export class EngineSynth implements Synth {
         l = this.formantsL[f].process(l);
         r = this.formantsR[f].process(r);
       }
+      if (this.howlL) {
+        const g = howlPeak * howlAmt;
+        l += g * this.howlL.process(l);
+        r += g * this.howlR!.process(r);
+      }
+      if (this.flapL) {
+        const g = flapPeak * this.flapPos;
+        const open = 1 + flapBroad * this.flapPos;
+        l = (l + g * this.flapL.process(l)) * open;
+        r = (r + g * this.flapR!.process(r)) * open;
+      }
       l = this.tailL.process(l);
       r = this.tailR.process(r);
 
       // --- induction ----------------------------------------------------------
       const airflow = thrEff * (0.25 + 0.75 * rev);
-      let ind = this.airbox.process(intake) * 1.8;
-      ind += this.roar.process(noise.next()) * airflow * (0.35 + 2.2 * Math.abs(intake)) * (turbo ? 0.25 : 0.7);
+      let ind = this.airbox.process(intake) * 1.8 * (howl ? 1 + howl.intake * howlAmt : 1);
+      ind += this.roar.process(noise.next()) * airflow * (0.35 + 2.2 * Math.abs(intake)) * (turbo ? 0.25 : 0.7) * tonal;
       ind *= v.intake.level;
 
       // --- mechanical ---------------------------------------------------------
       // Block radiation: noise excited by each combustion (not the exhaust pulse itself, so it cannot comb against it).
-      let mech = this.block.process(noise.next() * (b0 + b1)) * v.mech.level * 0.7 * (0.35 + 0.65 * fillEff);
+      let mech = this.block.process(noise.next() * (b0 + b1)) * v.mech.level * 0.7 * (0.35 + 0.65 * fillEff) * tonal;
       if (this.tickEnv > 1e-4) {
         mech += this.tickHp.process(noise.next()) * this.tickEnv * v.mech.tick * 0.06 * (0.4 + 0.6 * rev);
         this.tickEnv *= this.dTick;
