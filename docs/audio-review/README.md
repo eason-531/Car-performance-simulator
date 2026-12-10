@@ -247,11 +247,19 @@ contain no sample discontinuities. The main-thread fallback (used only where Aud
 
 ## Reproduce
 
+Run from a checkout of the tested commit (a separate `git worktree`: later commits changed `src/`, and the renders'
+after is the checkout's own code), with scratch output folders: without `--docs`, `report.mjs` rewrites this page. The
+before is the pre-rebuild voice, `d3bd674`; pass it explicitly, since the scripts at the tested commit default to the
+merge base with `origin/main`, which no longer points there.
+
 ```bash
+git worktree add ../cps-audio-review 6714524
+cd ../cps-audio-review
+npm ci
 npm run build
-node scripts/audio-review/render.mjs
-node scripts/audio-review/app-check.mjs
-node scripts/audio-review/report.mjs
+node scripts/audio-review/render.mjs --base d3bd674 --out /tmp/audio-review
+node scripts/audio-review/app-check.mjs --out /tmp/audio-review
+node scripts/audio-review/report.mjs --out /tmp/audio-review --docs /tmp/audio-review/docs --sha 6714524
 ```
 
 Needs Playwright with Chromium and ffmpeg (with `ebur128` and `libmp3lame`); neither is a project dependency.

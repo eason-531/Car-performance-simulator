@@ -4,6 +4,9 @@
  *
  *   node scripts/audio-review/render.mjs [--base <commit>] [--only clips|roster] [--out <dir>]
  *
+ * Before = the pre-rebuild Web Audio voice (src/audio/voice.ts and profile.ts at --base, default d3bd674: main before
+ * the PR #15 rebuild; harness.ts drives that voice's API, which later commits no longer have). After = this checkout.
+ *
  * Needs Playwright with Chromium (not a project dependency) and ffmpeg with
  * the ebur128 filter and libmp3lame. Writes to scripts/audio-review/out/:
  *   clips/<car>-<scenario>-<before|after>.mp3   level-matched to -20 LUFS integrated
@@ -24,7 +27,9 @@ const args = Object.fromEntries(process.argv.slice(2).reduce((acc, a, i, all) =>
 const out = resolve(args.out ?? join(here, 'out'));
 const only = args.only ?? 'all';
 const want = (part) => only === 'all' || only.split(',').includes(part);
-const base = args.base ?? execFileSync('git', ['merge-base', 'HEAD', 'origin/main'], { cwd: root }).toString().trim();
+/** The pre-rebuild voice. Pinned: a merge base moves with the checkout (after a merge it is the checkout itself). */
+const PRE_REBUILD = 'd3bd674';
+const base = args.base ?? PRE_REBUILD;
 const CLIP_LUFS = -20;
 const OWNER_CARS = ['lexus-is200t-2016-tw', 'skoda-superb-combi-lk-280'];
 const SCENARIOS = ['light-downshift', 'kickdown', 'paddle-downshifts', 'coast-downshifts', 'wot-upshifts', 'idle-rev-lift'];

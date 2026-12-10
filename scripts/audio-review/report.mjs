@@ -260,11 +260,15 @@ md += `
 
 ## Reproduce
 
+Run from a checkout of the tested commit (a separate \`git worktree\` once later commits have changed \`src/\`: the
+renders' after is the checkout's own code), with scratch output folders: without \`--docs\`, \`report.mjs\` rewrites
+this page. The before is the pre-rebuild voice, \`d3bd674\`.
+
 \`\`\`bash
 npm run build
-node scripts/audio-review/render.mjs
-node scripts/audio-review/app-check.mjs
-node scripts/audio-review/report.mjs
+node scripts/audio-review/render.mjs --base d3bd674 --out /tmp/audio-review
+node scripts/audio-review/app-check.mjs --out /tmp/audio-review
+node scripts/audio-review/report.mjs --out /tmp/audio-review --docs /tmp/audio-review/docs
 \`\`\`
 
 Needs Playwright with Chromium and ffmpeg (with \`ebur128\` and \`libmp3lame\`); neither is a project dependency.
