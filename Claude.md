@@ -6,77 +6,55 @@
 
 ```yaml
 schema: claude-change-log/v1
-branch: claude/charming-feynman-iq6guz (from origin/main 66cfe71 = PR #20 merge; log cleared per Rule 3)
+branch: claude/gallant-shannon-omm9i4 (from origin/main b7a4467 = PR #21 merge; log cleared per Rule 3)
 pr_base: main
-pull_request: https://github.com/eason-531/Car-performance-simulator/pull/21 (draft; merge left to Eason)
-base_choice: latest audio = main 66cfe71 (PR #15 powertrain rebuild merged 2026-11-30; after it only 56b2eec touched src/audio: scenarios.ts recordDrive driveMode param + its test); open PRs at start: #19 only (dashboard, stacked, superseded by merged #20); no open audio PR; unmerged remote branches: claude/upbeat-volta-401qlz (docs only), none audio
-codex_md: untouched; content = PR #20 branch review (merged); its open items (physical iPad checks) outside this scope
-scope: owner request 2026-12-07: refine engine sound across rev range; batch = high-rpm howl (Lexus LFA, Lamborghini Huracan Performante) + low-rpm load resonance (Audi TT RS) ; regression = Lexus IS200t, Skoda Superb; related voices checked
-tested_sha: 2a01235 (code, tests, calibration, review tooling, clips/spectra/measurements); docs-only commit follows (this file)
-targets:
-  lfa: {id: 2012-lexus-lfa-us-coupe-rwd-6amt, engine: 1LR-GUE 72deg V10 NA, red: 9000, gearbox: single-clutch AMT}
-  huracan: {id: 2018-lamborghini-huracan-performante-lp-640-4-us-coupe-awd-7dct, engine: 5.2 V10 NA, red: 8500, limit: 8700, gearbox: DCT}
-  ttrs: {id: 2018-audi-tt-rs-coupe-us-coupe-awd-7dct, engine: 2.5 TFSI I5 turbo, red: 7000, gearbox: DCT}
-references (third-party, not committed; analysis helpers scripts/audio-review/reference/*.py, python3 -I, numpy/scipy/matplotlib + ffmpeg):
-  access: youtube blocked (bot check); wikimedia upload host 429 from this egress (commons search ok, downloads failed); used dailymotion (yt-dlp) + archive.org
-  lfa_diariomotor: {url: https://www.dailymotion.com/video/xyo7ry, mic: cabin, camera on driver door/window, place: airfield, load: 2 WOT runs through gears + lift, rpm: tracked half-order comb, shifts ~9150-9350, notes: mic limiter (flat envelope) -> spectral balance only, measured 7500-9300: leading orders 2(-2.2) 2.5(-7.2) 1.5(-9.1) 1(-10.0) 3(-10.3), order5 -15.4, floor -37.4; 6000-7500 floor -34.7; 4000-6000 floor -29.4 -> floor falls with rpm}
-  lfa_km77_interior: {url: https://www.dailymotion.com/video/x91u2t4, mic: cabin, use: tracker check vs speed display + gearing (rear tyre 305/30R20, ratios 3.231/2.188/1.609/1.233/0.970/0.795, final 4.302): tracked 6690/6730/7770 vs computed 6394/6536/7593 rpm @157/204/237 km/h (+2..5 %)}
-  lfa_km77_exterior: {url: https://www.dailymotion.com/video/x91u2nq, mic: fixed exterior, receding car, wet runway, use: listening cue only (distance, doppler)}
-  lfa_carwow: {url: https://archive.org/details/youtube-FboQ5yuQtGc, mic: cabin start-up then exterior ~2-3 m behind triple tips indoors (reverberant), load: none (stationary free revs), measured blip tops: order2.5 within ~3 dB of strongest, orders 1-3 -4..-12, floor -16..-29, notes: order attribution uncertain in fast blips -> cue}
-  huracan_sportauto: {url: https://www.dailymotion.com/video/x6dqw9f, mic: cabin camera, stock press car, timed lap, use: straight full-load 36-45 s, upshifts tracked ~8400-8700, measured 7500-8800: 2.5 lead, 5 -8.6, 1.5 -9.3, 7.5 -10.6, floor -28.0; 6500-7500 floor -26.3}
-  huracan_dealer: {url: https://archive.org/details/youtube-Z7CXQjz40_0, content: music 0-60 s then start-up/idle/short stationary blips exterior, use: cue only}
-  huracan_excluded: [commons FiExhaust clip (aftermarket), commons NewsTechCars stock clip (download 429), dailymotion x8qn2rl (video game)]
-  ttrs_lautomobile: {url: https://www.dailymotion.com/video/x5tb5iw, car: stock press TT RS 8S with optional RS sport exhaust (factory option), mic: fixed exterior behind car, content: idle+stationary revs 9-22 s, WOT drive-away from rest 23-33 s (~2600->5800 rpm 1st, receding, doppler <= ~8 %), measured 1/6-oct envelope re loudest band: idle 678Hz -14.8 / 170Hz -4.4; drive-away 678Hz 0.0 / 854Hz -5.7 / 170Hz -12.3, notes: camera mic weak bass -> within-clip contrast only; light-vs-heavy same gear not available in any stock recording found}
-  ttrs_flap_doc: [https://www.audi-mediacenter.com/en/the-audi-tt-rs-2924/engine-2938 (flap in left tailpipe: closed -> rear muffler, opens under higher load; standard and optional exhaust), https://www.audi.com/en/audi-tt-rs-coupe-and-tt-rs-roadster-the-sporty-vanguard-of-the-model-series-6673/engine-6677, https://www.edmunds.com/audi/tt-rs/2018/features-specs/?sub=coupe (sport exhaust $1,000 option US)]
-  ttrs_uncertain: whether roster 2018 US car has the optional sport exhaust (US sources disagree) -> listening cue
-  excluded_other: hagerty LFA drag race (music+narration), motortrend S209 (music), autotopnl hellcat (no isolated whine line; low-passed) -> considered for supercharger whine candidate, rejected for unclear reference
-diagnosis:
-  pitch_mapping: correct in base; firing order freq = rpm/60*cyl/2 from simulator engineRpm; harmonics on expected orders at all rpm; reference shift points consistent with gearing -> no rpm/shift/physics change
-  lfa_huracan_high_rpm: base full-load intake roar (bandpassed noise modulated by intake pulses) becomes continuous at high rpm and dominates: LFA 8500 rpm WOT: intake off -> rms -19.6 -> -27.6 dB, floor -28.4 -> -40.7; rasp minor; huracan 8000 rpm: intake +6 dB; base floor rises with rpm (LFA pull bands -32.5/-23.0/-21.4) = opposite of references; identical cylinders -> only firing-order multiples; bank order 2.5 cancels in mono (dual exhaust antiphase)
-  ttrs_low_rpm: base muffler opening gated smoothstep(fill)*clamp(rpm/red+0.25) -> heavy vs light at 1900-2800 rpm differ in level only; 550-850 Hz share heavy -24.7 vs light -26.2 (1.5 dB)
-  owner_turbo_cars: already tonal at high rpm (floor -47..-54 dB), not affected
-changes (commit 2a01235):
-  src/audio/dsp/types.ts: EngineVoicing.howl? {hz,q,db,fromRev,noiseCut,intake}, EngineVoicing.flap? {hz,q,db,openLoad,openDb}
-  src/audio/dsp/engine.ts:
-    howl: parallel bandpass L(hz) R(hz*1.03) gain (10^(db/20)-1)*howlAmt; howlAmt = onepole30ms(smoothstep(fromRev,1,rev)*smoothstep(0.25,0.9,fillEff)); tonal = 1-noiseCut*howlAmt multiplies rasp (both banks), intake roar, block mech noise; airbox pulse gain *(1+intake*howlAmt)
-    flap: load=max(fillEff,thrEff); open if load>openLoad, close if load<openLoad-0.15; flapPos onepole 80 ms; parallel bandpass L(hz) R(hz*1.04) gain (10^(db/20)-1)*flapPos; broadband *(1+(10^(openDb/20)-1)*flapPos); muffler corner opening = max(rpm/load opening, 0.7*flapPos) (per block); primed at voice start from initial fill/throttle
-    invariance: fields absent -> multiplications by exactly 1, no extra RNG draws, filters not created -> sample-identical output (verified)
-  src/audio/voicing.ts: CarNote.howl/flap/imbalance; firingSlots = layoutSlots (old body) + imbalance pattern weight*(1+0.12*imb*strength[k%16]), delayS += 0.22ms*imb*timing[k%16]; header note on tuned voices
-    lfa: imbalance 1.6, howl {hz 370, q 2, db 10, fromRev 0.45, noiseCut 0.85, intake 1}
-    huracan: imbalance 1.2, howl {hz 335, q 1.8, db 8, fromRev 0.45, noiseCut 0.7, intake 0.8}
-    ttrs: flap {hz 690, q 3, db 10, openLoad 0.55, openDb 0}
-    rs3: unchanged on purpose (same family + documented flap, no stock 8Y low-rpm reference)
-  src/audio/calibration.generated.ts (npm run generate:audio): ttrs -7.66 -> -10.46, lfa -14.49 -> -14.13, huracan -13.92 -> -13.75; others unchanged
-  src/audio/scenarios.ts: VoiceScenarioId idle|low-cruise|rollon-light|rollon-heavy|full-pull; fixedGearDrive(spec,gear,startRpm,maxS,pedal,stop,upshiftAt) manual-mode hold; ROLL_ON_GEAR 3, ROLL_ON_START 0.25*red (>=1.5*idle), ROLL_ON_END 0.62*red, pedals light 0.35 heavy 1.0; full-pull gear 2 from 0.3*red, manual upshift at 0.985*red, 1.4 s, lift 2.5 s; VOICE_SCENARIO_IDS
-  src/audio/__tests__/sound.test.ts (+5): howl LFA/Huracan at 0.94*red WOT floor < -33 and < untuned-5, max(2.5,5)=0, min > -6, order3.5 > -30 (measured lfa -45.9 vs untuned -25.5; huracan -40.4 vs -28.3); part throttle 0.9*red equals untuned within 1 LU (measured 0.00); ttrs 3rd 1900-2800 rpm 550-850 share heavy-closed > 5 (7.7), heavy-light > closed gap + 6 (9.1 vs 1.4), light/cruise/idle sample-identical to no-flap; only {lfa,huracan,ttrs} carry howl/flap, owner cars none
-  scripts/audio-review/voices.mjs + voices-harness.ts + voices.html (new): copies base src/audio (git show) to legacy-base/audio (imports repointed), renders both through app AudioWorklet voice + trim + bus (ambience, true-peak limiter) in OfflineAudioContext, Chromium; outputs docs/audio-review/rev-range/{clips/*.mp3 (-20 LUFS, 128k, 48 kHz), spectra/*.jpg (canvas, before/after + rpm/pedal trace), measurements.md}, scripts/audio-review/out/voices/voices.json; measures pre-limiter LUFS, TP, clicks/dropouts (app-check criteria), clipped samples, sample identity, order bands (full throttle), band shares
-  scripts/audio-review/app-check.mjs: --only rev-range (LFA, Huracan, TT RS in Live Drive: idle, 35 % pedal, W held 6 s, lift, Manual 4 downshifts then 35 % and 100 % roll-on same gear) -> app-check-rev-range.json
-  scripts/audio-review/reference/ (new, optional): spec_lib.py, track.py (Viterbi half-order comb rpm tracker + order levels/floor), compare.py, envelope.py, README with commands
-  eslint.config.js: ignore scripts/audio-review/{legacy,legacy-base,out}/**; scripts/audio-review/.gitignore += legacy-base/
-  docs: docs/audio-review/rev-range/README.md (references, diagnosis, windows, spectra, clips, regressions, listening checks), README.md "Rev range" bullet, docs/audio-review/README.md pointer note
-results (browser renders, Chromium 158.0.8127.88, final output, full-throttle frames, re strongest half order):
-  lfa_full_pull: floor 4050-5940 -32.5->-34.0, 5940-7470 -23.0->-31.6, 7470-9300 -21.4->-34.7; order2.5 -22.6->-13.8, -15.0->-4.9, -12.6->-1.1; other half orders 1-4 now -12..-29 (cabin ref 1-3 within ~10 dB -> richer low-order comb not matched = open)
-  huracan_full_pull: floor 3825-5610 -32.5->-32.9, 5610-7055 -23.7->-30.0, 7055-8800 -23.1->-32.9; order2.5 -23.0->-16.4, -17.1->-6.9, -13.0->-3.4
-  ttrs: rollon 3rd 1900-2800 rpm 550-850 share heavy -24.7->-17.1, light -26.2->-26.2; full pull order7.5 +8..+11 dB 4620-7300, floor +1.6..+3.3 dB
-  windows: lfa WOT from ~4000 rpm (0.45 red), strongest 6000-9000; huracan WOT from ~3800, strongest 5600-8700; ttrs load>=0.55 any rpm, measured low-rpm window 1900-2800 rpm 3rd; part load/idle/cruise/lift: lfa <=+0.6 LU, huracan idle/cruise/light <=0.3 LU lift-off 0.6 LU, ttrs character identical but -2.8 LU (trim)
-  levels_pre_limiter (LUFS before->after): lfa idle -37.0->-36.7, cruise -33.7->-33.3, light -30.7->-30.1, heavy -22.4->-21.9, pull -20.3->-20.2; huracan -36.7->-36.5, -34.4->-34.2, -30.9->-30.6, -22.2->-21.9, -20.4->-20.4; ttrs -33.2->-36.0, -31.6->-34.4, -27.9->-30.7, -19.9->-20.4, -21.1->-20.9
-  dynamics (sound.test idle/cruise/liftOff re -20 LUFS): ttrs -13.6/-9.8/-10.8 -> -16.4/-12.6/-13.6 (cruise now roster minimum; previous min -12.2), lfa -17.6/-8.9/-19.7 -> -17.0/-8.4/-19.2, huracan -17.2/-8.7/-13.8 -> -16.9/-8.3/-14.4
-  clips: 30 mp3 (3 targets x 5 scenarios x before/after), measured -20.4 LUFS each (mp3 encode), TP <= -4.6 dBFS after normalization
+pull_request: none opened (owner asked to fix Codex.md findings; PR creation left to Eason)
+scope: Codex.md review of PR #21 (branch claude/charming-feynman-iq6guz, reviewed_head 425879d), findings P3 live_drive_audio_harness_mislabels_light_pedal + P3 rev_range_reproduction_drops_historical_baseline_after_merge; closely related: render.mjs/report.mjs/docs reproduction of the PR #15 review (same merge-base default)
+codex_md: untouched (Rule 3 is Codex's)
+code_under_test: src/ unchanged on this branch; src/ == 2a01235 (git diff --quiet 2a01235 HEAD -- src); no voice, physics, data or app change
+changes:
+  scripts/audio-review/app-check.mjs:
+    telemetry: tapScript window.__read() -> {t (capture clock frames/sampleRate), throttle, brake (% = [role=slider][aria-label=Throttle|Brake] aria-valuenow = loop.applied after PEDAL_RATE smoothing = simulator + sound input), gear (.paddles__gear-value first text node), rpm ([role=meter][aria-label="Engine speed"] aria-valuetext), kmh ([role=meter][aria-label=Speed])}; sampled setInterval 50 ms while recording; marks carry at=__read() and optional expect
+    per_phase: gearAtStart/rpmAtStart (mark reading), rpmAtEnd (next mark reading), measured=readouts(from,to) {samples, throttlePct/brakePct {min,max,mean}, gears[], rpm {start,end,min,max,mean}, kmh {start,end}}; expect -> checks[] (throttle [lo,hi] from settleS; gear over whole phase + mark; rpmStart [lo,hi] at mark; rpmEnd reached via max(measured max, rpmAtEnd))
+    sameGearComparison (phases expect.band light/full): rpm band lo = max(first readout rpm at from+settleS of each), top = min(max(rpm max, rpmAtEnd) of each); window per roll-on = first readout >= lo after settle .. first readout >= top; ffmeasure LUFS/TP over window; fullMinusLightLu; levels label "app output at the car's loudness trim (not level-matched)"
+    setPedal(pct): pct % 10 required; Home, wait applied 0, then per ArrowUp wait applied == step (Pedal.tsx steps from the shown applied value; back-to-back presses read a stale value)
+    holdPedal(pct): pointer held at y = top + (1 - (pct/100*0.81 + 0.04)) * height (Pedal.tsx fromEvent inverse), mouse.down kept, waitThrottle(pct, ±1); releasePedal: mouse.up, wait 0; untilRpm(rpm, timeout, dir), untilGear, read
+    rev_range_sequence: REV_RANGE += red line (9000/8500/7000); ROLL_ON {gear 3, start 0.25, end 0.37, light 35}; idle; Auto 35 % pointer 3 s; lift; W 6 s; lift-off; setup: Reset, hold 35 % in Auto until gear 3, M (shift mode -> Manual holds 3), q/e correct if needed; approach(rpm0, below=rpm0-0.04*red, 35 %): if rpm > below then release + S until rpm <= below, then hold 35 % until rpm >= rpm0; light roll-on 35 % until rpm1 (12 s cap); approach again; full roll-on W until rpm1; lift; Auto; expectations: throttle [34,36] / [99,100], gear 3, rpmStart [0.97,1.06]*rpm0, rpmEnd rpm1, settleS 0.2
+    why_not_paddle_setup: manual E at 0.3*red during DCT launch slip (road speed ~walking pace) -> 2nd lugs below 1.05*idle -> manualStallProtection drops back to 1st (correct app behaviour; first harness draft measured gears 1/2 in the roll-ons and its checks failed)
+    report: code {head, srcCommit (git log -1 -- src), srcModified}, distOlderThanSrc (dist/index.html mtime < newest src file; warns), failedChecks[]; JSON written after checks; exitCode 1 on failed check or page error; console prints measured input + check lines per phase
+  scripts/audio-review/voices.mjs:
+    --base resolved to full sha (default still merge-base HEAD origin/main); --docs default <out>/docs (scratch; was docs/audio-review/rev-range) -> tracked review only rewritten with explicit --docs
+    identities: after {srcCommit, head, srcModified}; sameAudio (git diff --quiet base -- src/audio; warns before==after); dataAndPhysicsMatchBase (git diff --quiet base -- src ':(exclude)src/audio'); printed, in voices.json, and measurements.md header ("Before: src/audio at X. After: src/audio at Y | the working tree (src/ modified since Y). Both run on the after's data and physics, which match|differ from X's ...")
+  scripts/audio-review/render.mjs: default --base d3bd674 (PRE_REBUILD; harness.ts drives the pre-rebuild voice API; merge-base default became HEAD after merges -> wrong voice API)
+  scripts/audio-review/report.mjs: Reproduce template: --base d3bd674, scratch --out/--docs, run from the tested commit (worktree once src/ changed)
+  docs/audio-review/README.md: Reproduce block hand-synced: worktree 6714524, npm ci, build, render --base d3bd674, app-check, report --docs scratch --sha 6714524 (documented, not run end to end; render.mjs pinned default smoke-run on HEAD: 24 clips, exit 0)
+  docs/audio-review/rev-range/measurements.md: header only (identities); tables byte-identical to committed
+  docs/audio-review/rev-range/README.md: header (PR #21, after = 2a01235, follow-up note); level-matching section (clips yes; measurements.md pre-limiter no, own trim; in-app no; within-build light/full trim-independent; offline vs in-app separate measurements); "In the app (Live Drive)" section (method, checks, final-run table, before build, TT RS +2.2 LU contrast, earlier +14.8/+15.4/+12.2 LU withdrawn, click-detector hits); listening check 6 (V10 kickdown tick); Reproduce (pinned before 66cfe71 / after 2a01235, scratch, same-src route + worktree route, encoded MP3/JPEG caveat, in-app command)
+results_in_app (headless Chromium 158.0.8127.88, production builds, worklet voices 2, main-thread nodes 0 every run):
+  runs: after (srcCommit 2a01235, HEAD b7a4467) 7 = 4 with first window def (light window started ~100 rpm lower) + 3 final; before (worktree 66cfe71, srcCommit ec8a5dd, vite build, same app-check.mjs copied in) 4 = 2 + 2 final; all checks passed, failedChecks 0, page errors 0, dropouts 0
+  final_after (3 runs) same gear 3, same band: lfa band ~2369-3336 light -29.8 LUFS (4.65-4.77 s) full -21.3..-21.4 (1.14-1.15 s) delta 8.4-8.5 LU; huracan ~2307-3154 light -29.8 (2.35-2.47 s) full -21.2 (0.63-0.66 s) delta 8.6; ttrs ~1808-2595 light -30.5..-30.6 (3.73-3.77 s) full -21.5..-21.6 (1.28-1.32 s) delta 9.0
+  final_before (2 runs): lfa light -30.3..-30.4 full -21.9..-22.0 delta 8.4; huracan -30.1 / -21.5..-21.6 delta 8.5-8.6; ttrs -27.8 / -21.0..-21.1 delta 6.7-6.8
+  first_def_runs: after delta lfa 8.3-8.4 huracan 8.5-8.6 ttrs 8.9-9.0; before 8.3-8.4 / 8.5-8.6 / 6.9 (agree with final within 0.2 LU)
+  readouts: applied throttle 35-35 % and 100-100 % in every roll-on window; gears {3} in every roll-on; Auto light phase 35 %; idle/lifts 0 %; pull 100 %
+  true_peak: after <= -6.3 dBTP (final runs <= -6.8); before <= -6.0
+  interpretation: V10 contrast unchanged (howl from 0.45 red, band 0.25-0.37 red), V10 levels +0.3..+0.6 LU (imbalance texture); ttrs light/full contrast +2.2 LU (flap), light -2.8 LU (trim -2.8 dB), full -0.5 LU
+  previous_claims_withdrawn: PR #21 in-app light/full +14.8/+15.4/+12.2 LU (old setPedal(35) = 4 back-to-back ArrowUp: re-probed on current build 5 trials settled 10/19/16/18/14 % (Codex: 20 %); gear unrecorded; full roll-on started where light ended)
+  click_detector: after 3 single hits / 7 runs (lfa run2 W pull +0.49 s 1st ~2150 rpm ratio 12.1; huracan run3 W pull +0.23 s ratio 12.0; huracan run4 setup braking overrun 3rd ~2900 rpm ratio 12.0); samples smooth steep pulse flanks, no zero runs (<= 2 samples) -> threshold hits, not discontinuities; per-phase peak |step|/local slope rms: after 9.5-12.1, before 10.0-11.7 (0 hits / 4 runs) -> pre-existing pulse steepness; listed as listening check 6
+reproduction_checks:
+  voices_same_src_route: node scripts/audio-review/voices.mjs --base 66cfe71 --out <scratch> on this branch (src == 2a01235): exit 0, 70 s, page errors 0, prints "before 66cfe71; after 2a01235 (HEAD b7a4467); data and physics identical to 66cfe71"; measurements.md tables identical to committed (diff = header only, then header committed); all 30 MP3 and all spectra JPEG byte-identical to committed (same Chromium 158.0.8127.88 + ffmpeg here); tracked docs untouched (scratch default)
+  voices_worktree_route: git worktree 2a01235 + npm ci + its own voices.mjs --base 66cfe71 --out/--docs scratch: exit 0; diff from first '## ' heading vs git show origin/main:docs/audio-review/rev-range/measurements.md: identical
+  render_mjs_pinned: render.mjs --only clips --out <scratch> on HEAD: exit 0, 24 clips; wot-upshifts/idle-rev-lift match published table exactly, light-downshift/kickdown/paddle/coast differ (later src changes, e.g. drive modes) -> documented worktree route
 verification:
-  npm_run_check: PASS on 2a01235 (Node 22.23.5): typecheck, lint, vitest 57 files passed + 2 skipped / 1707 tests passed + 2 skipped (+5 vs 1702), vite build (pre-existing chunk-size warning)
-  git_diff_check: clean (66cfe71..2a01235 and working tree)
-  identity_offline: all 86 voices (incl ioniq #virtual) base vs 2a01235, 6 s timeline idle/part/WOT sweep into fuel cut/upshift/lift/light downshift: 83 identical (max |d| 0), changed = lfa, huracan, ttrs only
-  identity_browser: is200t + superb x 5 scenarios, rs3/carrera-gt/911-gt3/s2000 x (heavy roll-on, pull), mclaren-f1 pull: max sample difference 0
-  artefacts_browser (34 cases): dropouts 0, clipped 0, max TP -6.6 dBTP; clicks 0 for targets/owner/rs3/carrera/f1; 911 GT3 405-461 and S2000 540-1292 detector hits identical before/after (pre-existing sharp pulses, unchanged)
-  in_app (dist from npm run check on 2a01235, app-check --only rev-range, Chromium headless, worklet voices 2, main-thread nodes 0): lfa/huracan/ttrs all phases clicks 0 dropouts 0, page errors 0, max TP -7.6 dBTP; manual same-gear full vs light roll-on +14.8 (lfa) +15.4 (huracan) +12.2 (ttrs) LU (first run on pre-comment tree: also 0 clicks/dropouts/errors, TP <= -7.5)
-  reproducibility: re-running voices.mjs on 2a01235 regenerates committed clips/spectra/measurements byte-identical (git status clean)
+  npm_run_check: PASS (Node 22.23.5): typecheck, lint, vitest 57 files + 2 skipped / 1707 tests passed + 2 skipped, vite build (pre-existing chunk-size warning)
+  lint_scripts: eslint scripts/audio-review/{app-check,voices,render,report}.mjs clean
+  full_default_app_check: node scripts/audio-review/app-check.mjs --out <scratch> (all default runs + fallback, production build of this branch): exit 0, page errors 0, failed checks 0, dropouts 0; keyboard pedal phases now reach their labels (lexus/skoda 'light pedal 40 %' max 40 mean 38.8 incl. ramp; manual 20 %; civic 40 % / 30 %); clicks: tests-skoda 4x playback 1 (ratio 14.5, upshift blat; same 1 hit as published docs/audio-review/README.md table), all other phases 0; summary print fixed for pages without Live Drive readouts (Tests, Drag) after this run (print-only change)
 unavailable_or_pending:
-  - human listening: none possible (no headphones/speakers/device); all evidence measured; listening sequence in docs/audio-review/rev-range/README.md#listening-checks-still-needed (blocks: perceptual sign-off of howl/flap character; needs: Eason listening ~10 min)
+  - human listening: none possible here (no headphones/speakers/device); blocks perceptual sign-off of howl/flap and the V10 kickdown-tick check (README listening checks 1-6); needs Eason ~10 min
   - native iPad Safari playback: not run (no device)
-  - stock light-vs-heavy same-gear reference recordings: none found for TT RS (contrast in reference = idle/stationary vs full-load drive-away); RS 3 8Y low-rpm reference: none -> RS 3 left unchanged
-  - commons stock Huracan Performante (NewsTechCars) and Audi RS3/TT RS clips: download blocked (HTTP 429 from upload.wikimedia.org)
-  - LFA cabin low-order comb (orders 1-3 within ~10 dB) not reproduced; possible follow-up after listening
+  - PR #15 review exact reproduction (worktree 6714524 full render + app-check + report): documented, not run (long; render.mjs pinned default smoke-tested)
+observations_not_changed:
+  - Pedal.tsx keyboard ArrowUp/Down step from the rendered applied value: presses faster than renders collapse (human key repeat at 60 fps unaffected); app behaviour kept, harness waits per step
 owner_decisions_open:
-  - TT RS closed-flap phases 2.8 LU quieter in app (level-match consequence); keep, or ask for a softer flap (lower db) to narrow it
-  - merge of draft PR left to Eason
+  - TT RS closed-flap phases 2.8 LU quieter in app (unchanged from PR #21): keep, or softer flap
+  - open a PR for this branch / merge: Eason
 ```
