@@ -28,6 +28,14 @@ export interface ChartMarker {
   label: string;
 }
 
+/** An annotated point on a curve (e.g. a dyno peak): a dot with a label above it. */
+export interface ChartPeak {
+  x: number;
+  y: number;
+  color: string;
+  label: string;
+}
+
 export interface LineChartProps {
   series: readonly ChartSeries[];
   ariaLabel: string;
@@ -48,6 +56,11 @@ export interface LineChartProps {
   animateKey?: string | number;
   /** Reveal only up to this x (used for live / replay drawing). */
   revealX?: number;
+  /** Draw a cursor at `revealX` with a dot at the head of each curve (a dyno's live sweep). */
+  sweep?: boolean;
+  /** Annotated points (shown once revealed); change `peaksKey` to replay their fade-in. */
+  peaks?: readonly ChartPeak[];
+  peaksKey?: string | number;
   showLegend?: boolean;
   directLabels?: boolean;
   footer?: ReactNode;
@@ -98,6 +111,9 @@ export function LineChart({
   onHoverX,
   animateKey,
   revealX,
+  sweep = false,
+  peaks = [],
+  peaksKey,
   showLegend,
   directLabels,
   footer,
@@ -184,6 +200,27 @@ export function LineChart({
           .map((s) => ({ s, y: valueAt(s.points, hoverX) }))
           .filter((h): h is { s: ChartSeries; y: number } => h.y !== null && (revealX === undefined || hoverX <= revealX));
   const fmtValue = valueFormat ?? yFormat;
+  // Peak labels above their dots, nudged up when two would overlap; kept inside the plot.
+  const peakLabels = useMemo(() => {
+    const items = peaks
+      .filter((p) => (revealX === undefined || p.x <= revealX) && p.x >= scales.x.min && p.x <= scales.x.max)
+      .map((p) => ({ ...p, cx: sx(p.x), cy: sy(p.y), ly: sy(p.y) - 10, w: p.label.length * 6.4 + 8 }))
+      .sort((a, b) => a.cy - b.cy);
+    for (let i = 0; i < items.length; i++) {
+      for (let j = 0; j < i; j++) {
+        const a = items[j];
+        const b = items[i];
+        if (Math.abs(a.cx - b.cx) < (a.w + b.w) / 2 && Math.abs(a.ly - b.ly) < 15) b.ly = a.ly - 15;
+      }
+      items[i].ly = Math.max(M.top - 14, items[i].ly);
+    }
+    return items.map((p) => ({ ...p, anchor: (p.cx + p.w / 2 > M.left + plotW ? 'end' : p.cx - p.w / 2 < M.left ? 'start' : 'middle') as 'end' | 'start' | 'middle' }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [peaks, revealX, scales, plotW, plotH]);
+  const sweepHeads =
+    sweep && revealX !== undefined
+      ? series.map((s) => ({ s, y: valueAt(s.points, Math.min(revealX, s.points[s.points.length - 1]?.x ?? revealX)) })).filter((h): h is { s: ChartSeries; y: number } => h.y !== null)
+      : [];
   const tooltipLeft = hoverX !== null && hoverX !== undefined ? sx(hoverX) : 0;
 
   return (
@@ -263,6 +300,27 @@ export function LineChart({
                 </g>
               ))}
             </g>
+            {sweep && revealX !== undefined && revealX >= scales.x.min && revealX <= scales.x.max && (
+              <g pointerEvents="none" className="chart__sweep">
+                <line x1={sx(revealX)} x2={sx(revealX)} y1={M.top} y2={M.top + plotH} className="chart__crosshair" />
+                {sweepHeads.map(({ s, y }) => (
+                  <circle key={s.id} cx={sx(Math.min(revealX, s.points[s.points.length - 1].x))} cy={sy(y)} r={4} className="chart__dot" style={{ fill: s.color }} />
+                ))}
+              </g>
+            )}
+            {peakLabels.length > 0 && (
+              <g key={peaksKey} pointerEvents="none" className="chart__peaks">
+                {peakLabels.map((p, i) => (
+                  <g key={i}>
+                    <line x1={p.cx} x2={p.cx} y1={p.cy} y2={M.top + plotH} className="chart__peak-guide" style={{ stroke: p.color }} />
+                    <circle cx={p.cx} cy={p.cy} r={5} className="chart__dot chart__peak-dot" style={{ fill: p.color }} />
+                    <text x={p.anchor === 'end' ? p.cx + 6 : p.anchor === 'start' ? p.cx - 6 : p.cx} y={p.ly} textAnchor={p.anchor} className="chart__peak-label">
+                      {p.label}
+                    </text>
+                  </g>
+                ))}
+              </g>
+            )}
             {hoverX !== null && hoverX !== undefined && hoverValues.length > 0 && (
               <g pointerEvents="none">
                 <line x1={sx(hoverX)} x2={sx(hoverX)} y1={M.top} y2={M.top + plotH} className="chart__crosshair" />

@@ -157,6 +157,8 @@ export function useDriveSimulation(
   gap: GapPolicy = SIM_DEFAULT_POLICY,
   /** Global drive mode (Normal / Sport): the automatic's gear choice; applies to every car, also after a car change. */
   driveMode: DriveMode = 'normal',
+  /** Traffic, seed and road the first session starts with (the saved choice); later car changes keep the running one. */
+  initialTraffic?: { mode: TrafficMode; seed: number; road: RoadSettings },
 ) {
   const loopRef = useRef<LiveDriveLoop | null>(null);
   const targets = useRef({ pointer: { throttle: 0, brake: 0 }, key: { throttle: 0, brake: 0 }, pad: { throttle: 0, brake: 0 } });
@@ -180,7 +182,7 @@ export function useDriveSimulation(
     // A new session is a new timeline: wall time owed to the old car is not replayed into the new one.
     if (prev) schedulerRef.current.restart(performance.now(), driverTargets());
     // A new car (or tuning) starts a new session: Auto Drive and cruise are off, the set speed is cleared.
-    const setting = prev ? prev.trafficSetting : { mode: 'off' as const, seed: DEFAULT_TRAFFIC_SEED, road: defaultRoad() };
+    const setting = prev ? prev.trafficSetting : (initialTraffic ?? { mode: 'off' as const, seed: DEFAULT_TRAFFIC_SEED, road: defaultRoad() });
     // The new session starts from the pedals the driver is holding now, so a brake held across the change
     // refuses Auto Drive, SET and RESUME before the first step (not only after the next frame).
     const driver = driverTargets();

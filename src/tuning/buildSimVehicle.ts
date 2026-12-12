@@ -5,6 +5,7 @@ import { Curve } from '../physics/curve';
 import { computeWotUpshiftRpms } from '../physics/gearbox';
 import type { SimElectric, SimHybrid, SimTransmission, SimVehicle } from '../physics/types';
 import { kmhToMs, rpmToRadS } from '../physics/units';
+import { finalDriveScale, tunedFinalDrives, tunedGearRatios } from './gearing';
 import { defaultTuning, type TuningConfig } from './tuning';
 
 /** Feasible front-axle share of drive force for the drivetrain layout. */
@@ -24,6 +25,14 @@ export function tireRollingRadiusM(t: TireDims): number {
 
 export function resolveTireSize(spec: VehicleSpec, tuning: TuningConfig): TireSizeOption {
   return spec.tires.sizes.find((s) => s.id === tuning.tireSizeId) ?? spec.tires.sizes[0];
+}
+
+/** Rolling radius the physics uses for the driven wheels (AWD: the mean of front and rear), m. */
+export function drivenWheelRadiusM(spec: VehicleSpec, tuning: TuningConfig): number {
+  const size = resolveTireSize(spec, tuning);
+  const layout = spec.drivetrain.layout;
+  if (layout === 'AWD') return (tireRollingRadiusM(size.front) + tireRollingRadiusM(size.rear)) / 2;
+  return tireRollingRadiusM(layout === 'FWD' ? size.front : size.rear);
 }
 
 /** Engine torque and boost curves after ECU stage and power adjustment. */
@@ -50,13 +59,17 @@ export function tunedEngineCurves(spec: VehicleSpec, tuning: TuningConfig): { to
 export function buildSimVehicle(spec: VehicleSpec, tuning: TuningConfig = defaultTuning(spec)): SimVehicle {
   const { torque, boost } = tunedEngineCurves(spec, tuning);
   const t = spec.transmission;
-  const overallRatios = t.gearRatios.map((g, i) => g * t.finalDrive[i]);
+  // Gearing tuning: per-gear ratios (stepped gearboxes) and the final drive, every output shaft scaled together.
+  // On an electric car `transmission` mirrors the primary motor's reductions, so it scales with them.
+  const gearRatios = tunedGearRatios(spec, tuning.gearing);
+  const finalDrive = tunedFinalDrives(spec, tuning.gearing);
+  const overallRatios = gearRatios.map((g, i) => g * finalDrive[i]);
   const shiftScale = tuning.ecuStage === 'stage1' ? (spec.stage1?.shiftTimeScale ?? 1) : 1;
 
   const transmission: SimTransmission = {
     type: t.type,
-    gearRatios: [...t.gearRatios],
-    finalDrive: [...t.finalDrive],
+    gearRatios,
+    finalDrive,
     overallRatios,
     upshiftTimeS: t.upshiftTimeS * shiftScale,
     downshiftTimeS: t.downshiftTimeS * shiftScale,
@@ -94,10 +107,7 @@ export function buildSimVehicle(spec: VehicleSpec, tuning: TuningConfig = defaul
   const compound = getTireCompound(tuning.tireCompoundId);
   const layout = spec.drivetrain.layout;
   const drivenTire = layout === 'FWD' ? size.front : size.rear;
-  const drivenRadius =
-    layout === 'AWD'
-      ? (tireRollingRadiusM(size.front) + tireRollingRadiusM(size.rear)) / 2
-      : tireRollingRadiusM(drivenTire);
+  const drivenRadius = drivenWheelRadiusM(spec, tuning);
   const drivenWidth = layout === 'AWD' ? (size.front.widthMm + size.rear.widthMm) / 2 : drivenTire.widthMm;
   // Wider tires gain a little grip (contact-patch load sensitivity).
   const widthFactor = (drivenWidth / 225) ** 0.15;
@@ -165,6 +175,8 @@ export const MOTOR_ROTOR_INERTIA_KG_M2 = 0.05;
 function buildSimElectric(spec: VehicleSpec, tuning: TuningConfig): SimElectric {
   const el = spec.electric!;
   const k = 1 + tuning.powerAdjustPct / 100;
+  // Reduction tuning scales every motor's reduction; a two-speed axle then changes gear at the same motor speed.
+  const red = finalDriveScale(spec, tuning.gearing);
   return {
     motors: el.motors.map((m) => ({
       axle: m.axle,
@@ -173,8 +185,8 @@ function buildSimElectric(spec: VehicleSpec, tuning: TuningConfig): SimElectric 
       maxRpm: m.maxRpm,
       peakPowerEndRpm: m.peakPowerEndRpm ?? null,
       peakPowerFadeExponent: m.peakPowerFadeExponent ?? 1,
-      reductions: [...m.reductions],
-      upshiftMs: m.upshiftKmh !== undefined ? kmhToMs(m.upshiftKmh) : null,
+      reductions: m.reductions.map((r) => r * red),
+      upshiftMs: m.upshiftKmh !== undefined ? kmhToMs(m.upshiftKmh) / red : null,
       rotorInertiaKgM2: MOTOR_ROTOR_INERTIA_KG_M2,
     })),
     systemPowerW: el.systemPowerKw * 1000 * k,

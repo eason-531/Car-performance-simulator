@@ -19,6 +19,9 @@ export interface TraceSample {
   powerKw?: number;
   /** Electric cars: a published boost is running. */
   boostActive?: boolean;
+  /** Run-out past the finish only: the pedals (the timed run is at launch throttle, no brake). */
+  throttle?: number;
+  brake?: number;
 }
 
 export interface AccelerationRunOptions {
@@ -28,6 +31,26 @@ export interface AccelerationRunOptions {
   targetDistanceM?: number;
   maxTimeS?: number;
   sampleIntervalS?: number;
+  /**
+   * After the targets are reached, keep recording while the driver lifts and brakes gently to a stop (a drag
+   * race's run-out past the line), for at most this long, s. The metrics end at the targets.
+   */
+  runOutS?: number;
+}
+
+/** Run-out: the driver lifts this long after the line, s. */
+export const RUN_OUT_LIFT_S = 0.2;
+/** Then coasts until this long after the line, s, and squeezes the brake on over RUN_OUT_BRAKE_RAMP_S. */
+export const RUN_OUT_BRAKE_DELAY_S = 0.8;
+export const RUN_OUT_BRAKE_RAMP_S = 1.5;
+/** Brake pedal held in the run-out (≈ 0.3 g on a road tyre: a gentle stop, no lock-up). */
+export const RUN_OUT_BRAKE = 0.3;
+
+/** Pedals at a time after the finish line in the run-out. */
+export function runOutPedals(sinceLineS: number, launchThrottleNow: number): { throttle: number; brake: number } {
+  const throttle = sinceLineS < RUN_OUT_LIFT_S ? launchThrottleNow : 0;
+  const brake = Math.min(RUN_OUT_BRAKE, Math.max(0, (sinceLineS - RUN_OUT_BRAKE_DELAY_S) / RUN_OUT_BRAKE_RAMP_S) * RUN_OUT_BRAKE);
+  return { throttle, brake };
 }
 
 export interface AccelerationRunResult {
@@ -91,7 +114,7 @@ export function runAccelerationRun(vehicle: SimVehicle, options: AccelerationRun
 
   const tracker = new MetricsTracker();
   const trace: TraceSample[] = [];
-  const record = () =>
+  const record = (pedals?: { throttle: number; brake: number }) =>
     trace.push({
       t: s.time,
       speedKmh: msToKmh(s.speed),
@@ -101,6 +124,7 @@ export function runAccelerationRun(vehicle: SimVehicle, options: AccelerationRun
       boostBar: s.manifoldBar - ATMOSPHERE_BAR,
       accelG: s.accelFiltered / GRAVITY,
       ...(ev ? { powerKw: s.motorPowerKw, boostActive: s.boostS > 0 } : {}),
+      ...(pedals ?? {}),
     });
   tracker.update({ t: 0, v: 0, x: 0, a: 0 });
   record();
@@ -130,6 +154,27 @@ export function runAccelerationRun(vehicle: SimVehicle, options: AccelerationRun
   }
   if (trace[trace.length - 1].t < s.time) record();
 
+  // Run-out: lift, coast, then a gentle brake to a stop (recorded with the pedals; the metrics are complete).
+  if (completed && options.runOutS && options.runOutS > 0) {
+    const lineT = s.time;
+    trace[trace.length - 1] = { ...trace[trace.length - 1], throttle: launchThrottle(launch, s.time), brake: 0 };
+    let next = s.time + sampleInterval;
+    const runSteps = Math.ceil(options.runOutS / FIXED_DT);
+    for (let i = 0; i < runSteps; i++) {
+      const pedals = runOutPedals(s.time - lineT, launchThrottle(launch, s.time));
+      sim.step(FIXED_DT, pedals);
+      if (s.time >= next - 1e-9) {
+        record(pedals);
+        next += sampleInterval;
+      }
+      // Stopped on the brake: the rest is standstill.
+      if (s.speed < 0.05 && pedals.brake > 0) {
+        record(pedals);
+        break;
+      }
+    }
+  }
+
   return {
     vehicleId: vehicle.id,
     launch,
@@ -149,7 +194,7 @@ export interface DragLaneResult {
   trapKmh: number | null;
   sixtyFootS: number | null;
   zeroTo100KmhS: number | null;
-  /** Full metrics of the run (it continues a little past the finish line). */
+  /** Full metrics of the run to the finish line. */
   metrics: PerformanceMetrics;
   trace: TraceSample[];
 }
@@ -192,6 +237,9 @@ export function distanceAt(trace: readonly TraceSample[], t: number): number {
   return trace[trace.length - 1].distanceM;
 }
 
+/** Longest run-out recorded past the finish line, s (a gentle stop from 400 km/h takes about 35 s). */
+export const DRAG_RUN_OUT_S = 40;
+
 /** Simulate both cars over the same distance from a standing start. */
 export function runDragRace(
   a: SimVehicle,
@@ -202,9 +250,11 @@ export function runDragRace(
   const opts: AccelerationRunOptions = {
     launch,
     targetSpeedKmh: 0,
-    targetDistanceM: distanceM + 40,
+    targetDistanceM: distanceM,
     maxTimeS: 90,
     sampleIntervalS: 1 / 60,
+    // Past the line each driver lifts and brakes gently (the playback and the sound follow it).
+    runOutS: DRAG_RUN_OUT_S,
   };
   const laneA = laneFromRun(a, runAccelerationRun(a, opts), distanceM);
   const laneB = laneFromRun(b, runAccelerationRun(b, opts), distanceM);
@@ -244,6 +294,8 @@ export function sampleAt(trace: readonly TraceSample[], t: number): TraceSample 
         accelG: a.accelG + f * (b.accelG - a.accelG),
         ...(a.powerKw !== undefined && b.powerKw !== undefined ? { powerKw: a.powerKw + f * (b.powerKw - a.powerKw) } : {}),
         ...(a.boostActive !== undefined ? { boostActive: f < 0.5 ? a.boostActive : !!b.boostActive } : {}),
+        ...(a.throttle !== undefined && b.throttle !== undefined ? { throttle: a.throttle + f * (b.throttle - a.throttle) } : {}),
+        ...(a.brake !== undefined && b.brake !== undefined ? { brake: a.brake + f * (b.brake - a.brake) } : {}),
       };
     }
   }

@@ -56,7 +56,22 @@ export function DriveView() {
   const gapSettings = app.settings.accGap;
   const gap = resolveGap(gapSettings, gapDefault);
   const driveMode = app.settings.driveMode;
-  const { snapshot: s, setPedal, releaseInputs, shift, boost, reset, runSamples, toggleAutoDrive, setTraffic, setSeed, setRoad, changeLane, cruise } = useDriveSimulation(vehicle, mode, virtual, onLate, gap.policy, driveMode);
+  // Traffic, seed and road start as last chosen (saved with the settings).
+  const [initialTraffic] = useState(() => app.settings.liveTraffic);
+  const { snapshot: s, setPedal, releaseInputs, shift, boost, reset, runSamples, toggleAutoDrive, setTraffic, setSeed, setRoad, changeLane, cruise } = useDriveSimulation(vehicle, mode, virtual, onLate, gap.policy, driveMode, initialTraffic);
+  // Remember every traffic, seed or road change (also Auto Drive's switch from no traffic to Sparse).
+  const { mode: trafficMode, seed: trafficSeed, road: trafficRoad } = s.traffic;
+  const savedTraffic = app.settings.liveTraffic;
+  const setLiveTraffic = app.setLiveTraffic;
+  useEffect(() => {
+    if (
+      trafficMode !== savedTraffic.mode ||
+      trafficSeed !== savedTraffic.seed ||
+      trafficRoad.preset !== savedTraffic.road.preset ||
+      trafficRoad.limitKmh !== savedTraffic.road.limitKmh
+    )
+      setLiveTraffic({ mode: trafficMode, seed: trafficSeed, road: { preset: trafficRoad.preset, limitKmh: trafficRoad.limitKmh } });
+  }, [trafficMode, trafficSeed, trafficRoad.preset, trafficRoad.limitKmh, savedTraffic, setLiveTraffic]);
   const chooseGap = useCallback((choice: GapChoice) => app.setAccGap({ ...gapSettings, choice }), [app, gapSettings]);
   const color = seriesColor(spec.colorSlot ?? 0);
   const rootRef = useRef<HTMLDivElement>(null);

@@ -12,11 +12,18 @@
  * Every capture is measured per phase: BS.1770 loudness and true peak (ffmpeg), clicks (sample jumps far
  * above the local slope) and dropouts (≥ 10 ms of digital silence between audible audio).
  *
- *   npm run build && node scripts/audio-review/app-check.mjs [--out <dir>] [--only fallback|rev-range]
+ *   npm run build && node scripts/audio-review/app-check.mjs [--out <dir>] [--only fallback|rev-range|drag] [--dist <dir>]
  *
- * `--only rev-range`: Live Drive with the Lexus LFA, Lamborghini Huracán Performante and Audi TT RS only (idle, light
- * pedal, full throttle through the gears, lift-off, then Manual in a low gear: a light roll-on and a full-throttle
- * roll-on in the same gear), written to app-check-rev-range.json.
+ * `--only rev-range`: Live Drive with the Lexus LFA, Lamborghini Huracán Performante and Audi TT RS only (idle, a 35 %
+ * pedal held with a pointer, full throttle through the gears, lift-off, then Manual 3rd: a 35 % roll-on and a
+ * full-throttle roll-on, each from the same start rpm), written to app-check-rev-range.json.
+ * `--only drag`: Drag Race sound past the finish line (a dead heat of one car with itself, then a fast car against a
+ * slow one): the race before the line, the run-out after it (lift, gentle braking, distance) and the end fade, with
+ * the left and right channels measured apart (lane A is panned left, lane B right); written to app-check-drag.json.
+ * `--dist <dir>`: serve another production build (e.g. one made from main in a worktree) for a before/after check.
+ *
+ * Every phase also reports what was actually driven in it, read from the app 20 times a second: the applied
+ * accelerator and brake (%), the gear shown and the engine speed (rpm) range, so a label states the tested input.
  */
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -36,10 +43,10 @@ const CIVIC = '2022-honda-civic-sport-touring-1-5t-us-hatch-fwd-cvt';
 const TAYCAN = '2020-porsche-taycan-turbo-s-us-sedan-awd-ev2';
 const IONIQ = '2025-hyundai-ioniq-5-n-us-cuv-awd-ev';
 /** Rev-range review cars (`--only rev-range`): high-rpm howl (LFA, Huracán) and the load-opened flap (TT RS). */
-const REV_RANGE = [['2012-lexus-lfa-us-coupe-rwd-6amt', 'lfa'], ['2018-lamborghini-huracan-performante-lp-640-4-us-coupe-awd-7dct', 'huracan-performante'], ['2018-audi-tt-rs-coupe-us-coupe-awd-7dct', 'tt-rs']];
+const REV_RANGE = [['2012-lexus-lfa-us-coupe-rwd-6amt', 'lfa', 9000], ['2018-lamborghini-huracan-performante-lp-640-4-us-coupe-awd-7dct', 'huracan-performante', 8500], ['2018-audi-tt-rs-coupe-us-coupe-awd-7dct', 'tt-rs', 7000]];
 
 const { preview } = await import(join(root, 'node_modules/vite/dist/node/index.js'));
-const server = await preview({ root, logLevel: 'error', preview: { port: 4199, strictPort: true } });
+const server = await preview({ root, logLevel: 'error', preview: { port: 4199, strictPort: true }, ...(args.dist ? { build: { outDir: resolve(args.dist) } } : {}) });
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
 const browser = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] });
@@ -49,7 +56,7 @@ const browser = await chromium.launch({ args: ['--autoplay-policy=no-user-gestur
  * so main-thread jank cannot drop captured audio); count AudioWorklet voices and main-thread (ScriptProcessor) nodes.
  */
 function tapScript(failWorklet) {
-  const tapState = { chunks: [[], []], recording: false, worklets: 0, scriptNodes: 0, sampleRate: 0, marks: [], frames: 0, recorders: [] };
+  const tapState = { chunks: [[], []], recording: false, worklets: 0, scriptNodes: 0, sampleRate: 0, marks: [], frames: 0, recorders: [], samples: [], sampler: 0 };
   window.__tap = tapState;
   const addModule = window.AudioWorklet ? AudioWorklet.prototype.addModule : null;
   if (failWorklet && window.AudioWorklet) AudioWorklet.prototype.addModule = () => Promise.reject(new Error('blocked for the fallback check'));
@@ -169,13 +176,46 @@ function helpers(page) {
   const sleep = (ms) => page.waitForTimeout(ms);
   const start = async () => {
     await page.waitForFunction(() => window.__tap.recorders.length > 0, null, { timeout: 10_000 });
-    await page.evaluate(() => { const t = window.__tap; t.chunks = [[], []]; t.frames = 0; t.marks = []; t.recording = true; });
+    await page.evaluate(() => {
+      const t = window.__tap;
+      t.chunks = [[], []];
+      t.frames = 0;
+      t.marks = [];
+      t.samples = [];
+      t.recording = true;
+      // What is actually driven, on the capture's clock: applied pedals, the gear shown, engine speed.
+      clearInterval(t.sampler);
+      const num = (el, attr) => (el ? Number.parseFloat(el.getAttribute(attr) ?? '') : null);
+      t.sampler = setInterval(() => {
+        const thr = document.querySelector('[role="slider"][aria-label="Throttle"]');
+        const brk = document.querySelector('[role="slider"][aria-label="Brake"]');
+        const rpm = document.querySelector('[role="meter"][aria-label="Engine speed"]');
+        t.samples.push({
+          t: t.frames / t.sampleRate,
+          throttle: num(thr, 'aria-valuenow'),
+          brake: num(brk, 'aria-valuenow'),
+          gear: document.querySelector('.readout__gear')?.textContent ?? null,
+          rpm: rpm ? Number.parseFloat((rpm.getAttribute('aria-valuetext') ?? '').replace(/[^\d.]/g, '')) : null,
+        });
+      }, 50);
+    });
+  };
+  /** Summary of the driven input between two capture times. */
+  const driven = (samples, from, to) => {
+    const w = samples.filter((x) => x.t >= from && x.t < to);
+    const stat = (key) => {
+      const v = w.map((x) => x[key]).filter((x) => typeof x === 'number' && Number.isFinite(x));
+      if (!v.length) return null;
+      return { min: Math.min(...v), mean: +(v.reduce((a, b) => a + b, 0) / v.length).toFixed(1), max: Math.max(...v) };
+    };
+    return { samples: w.length, throttlePct: stat('throttle'), brakePct: stat('brake'), gears: [...new Set(w.map((x) => x.gear).filter(Boolean))], rpm: stat('rpm') };
   };
   const mark = (label) => page.evaluate((l) => { const t = window.__tap; t.marks.push({ label: l, t: t.frames / t.sampleRate, gear: document.querySelector('.readout__gear')?.textContent ?? null }); }, label);
   const stop = async (name) => {
     const r = await page.evaluate(() => {
       const t = window.__tap;
       t.recording = false;
+      clearInterval(t.sampler);
       const n = t.chunks[0].reduce((a, c) => a + c.length, 0);
       const bytes = new Uint8Array(44 + n * 4);
       const view = new DataView(bytes.buffer);
@@ -194,7 +234,7 @@ function helpers(page) {
       }
       let s = '';
       for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-      return { wav: btoa(s), marks: t.marks, seconds: n / t.sampleRate, worklets: t.worklets, scriptNodes: t.scriptNodes };
+      return { wav: btoa(s), marks: t.marks, samples: t.samples, seconds: n / t.sampleRate, worklets: t.worklets, scriptNodes: t.scriptNodes };
     });
     const file = join(out, 'app', `${name}.wav`);
     writeFileSync(file, Buffer.from(r.wav, 'base64'));
@@ -205,8 +245,10 @@ function helpers(page) {
       return {
         label: m.label, from: +from.toFixed(2), to: +to.toFixed(2), gearAtStart: m.gear,
         ...ffmeasure(file, from, to), rmsDb: +rmsDb(wav.l, wav.rate, from, to).toFixed(1),
+        rmsLeftDb: +rmsDb(wav.l, wav.rate, from, to).toFixed(1), rmsRightDb: +rmsDb(wav.r, wav.rate, from, to).toFixed(1),
         clicks: clicks(wav.l, wav.rate, from, to) + clicks(wav.r, wav.rate, from, to),
         dropouts: dropouts(wav.l, wav.rate, from, to),
+        driven: driven(r.samples, from, to),
       };
     });
     return { file: file.slice(root.length + 1), seconds: +r.seconds.toFixed(2), worklets: r.worklets, mainThreadNodes: r.scriptNodes, phases };
@@ -220,11 +262,43 @@ function helpers(page) {
   };
   const pickCar = (name) => page.getByRole('radiogroup', { name: /car/i }).getByRole('radio', { name: new RegExp(name) }).first().click();
   const pedal = () => page.getByRole('slider', { name: /accelerator|throttle/i }).first();
+  const applied = () => pedal().getAttribute('aria-valuenow').then(Number);
+  /** Arrow-key steps of 10 %, then wait until the applied pedal shows the value (it follows at a foot's speed). */
   const setPedal = async (pct) => {
     const p = pedal();
     await p.focus();
     await p.press('Home');
     for (let i = 0; i < pct / 10; i++) await p.press('ArrowUp');
+    await page.waitForFunction((v) => Number(document.querySelector('[role="slider"][aria-label="Throttle"]')?.getAttribute('aria-valuenow')) === v, pct, { timeout: 3000 });
+  };
+  /** Hold the touch pedal with a pointer at the height that asks for `pct` (any value, e.g. 35 %); `release()` lifts. */
+  const holdPedal = async (pct) => {
+    const box = await pedal().boundingBox();
+    // Pedal.tsx: value = (raw − 0.04) / 0.81, raw = 1 − y / height.
+    const y = box.y + box.height * (1 - (pct / 100) * 0.81 - 0.04);
+    await page.mouse.move(box.x + box.width / 2, y);
+    await page.mouse.down();
+    await page.waitForFunction((v) => Math.abs(Number(document.querySelector('[role="slider"][aria-label="Throttle"]')?.getAttribute('aria-valuenow')) - v) <= 1, pct, { timeout: 3000 });
+    return { applied: await applied(), release: () => page.mouse.up() };
+  };
+  const rpmNow = () => page.locator('[role="meter"][aria-label="Engine speed"]').first().getAttribute('aria-valuetext').then((t) => Number.parseFloat(t.replace(/[^\d.]/g, '')));
+  const gearNow = () => page.locator('.readout__gear').first().textContent().then((t) => Number.parseInt(t ?? '', 10));
+  /** Manual: paddle to a gear (waits out each shift). */
+  const toGear = async (gear) => {
+    for (let i = 0; i < 10; i++) {
+      const g = await gearNow();
+      if (g === gear) return true;
+      await page.keyboard.press(g > gear ? 'q' : 'e');
+      await sleep(700);
+    }
+    return (await gearNow()) === gear;
+  };
+  /** Brake (S held) until the engine is at or below `rpm`, then release. */
+  const brakeTo = async (rpm) => {
+    await page.keyboard.down('s');
+    for (let i = 0; i < 200 && (await rpmNow()) > rpm; i++) await sleep(30);
+    await page.keyboard.up('s');
+    await sleep(300);
   };
   const mode = (m) => page.getByRole('radiogroup', { name: 'Gear-shift mode' }).getByRole('radio', { name: m }).click();
   const loadCar = async (id) => {
@@ -237,7 +311,7 @@ function helpers(page) {
     await page.waitForSelector('.drive');
     await sound(true);
   };
-  return { sleep, start, mark, stop, nav, sound, pickCar, pedal, setPedal, mode, loadCar };
+  return { sleep, start, mark, stop, nav, sound, pickCar, pedal, setPedal, holdPedal, rpmNow, gearNow, toGear, brakeTo, mode, loadCar };
 }
 
 const report = { build: 'vite preview (production build)', chromium: browser.version(), listening: 'automated capture only (headless Chromium); no human listening in this run', runs: {} };
@@ -246,19 +320,23 @@ const errorsAll = [];
 const onlyFallback = args.only === 'fallback';
 /** `--only rev-range` runs just the rev-range cars in Live Drive (written to app-check-rev-range.json). */
 const onlyRevRange = args.only === 'rev-range';
+/** `--only drag` runs just the Drag Race sound past the line (written to app-check-drag.json). */
+const onlyDrag = args.only === 'drag';
 try {
   if (onlyRevRange) {
     const { page, errors } = await openPage(false);
     const h = helpers(page);
-    for (const [id, label] of REV_RANGE) {
+    for (const [id, label, red] of REV_RANGE) {
       await h.loadCar(id);
       await h.start();
       await h.mark('idle');
       await h.sleep(2000);
-      await h.mark('light pedal 35 %');
-      await h.setPedal(35);
+      // A pointer held on the pedal asks for exactly 35 % (keyboard steps are 10 %); the applied value is asserted.
+      let held = await h.holdPedal(35);
+      await h.mark(`light pedal ${held.applied} % (pointer held), automatic`);
       await h.sleep(3000);
-      await h.pedal().press('Home');
+      await held.release();
+      await h.mark('(release and coast)');
       await h.sleep(1500);
       await h.mark('full throttle (W held): pull through the gears near the red line');
       await page.keyboard.down('w');
@@ -266,21 +344,27 @@ try {
       await page.keyboard.up('w');
       await h.mark('lift-off and coast');
       await h.sleep(2500);
-      // Manual, 3rd gear at low rpm: a light roll-on, then the pedal to the floor in the same gear.
+      // Manual 3rd from the same start rpm (the offline review's roll-on start, 0.25 × red line): a 35 % roll-on,
+      // brake back to that rpm, then the pedal to the floor. Each window states its gear and rpm range.
+      const startRpm = Math.round(0.25 * red);
+      await h.mark('(Manual, 3rd, brake to the start rpm)');
       await h.mode('Manual');
-      await h.setPedal(20);
-      await h.sleep(1500);
-      for (let i = 0; i < 4; i++) {
-        await page.keyboard.press('q');
-        await h.sleep(700);
-      }
-      await h.mark('Manual: light roll-on 35 %');
-      await h.setPedal(35);
+      if (!(await h.toGear(3))) throw new Error(`${label}: could not select 3rd`);
+      await h.brakeTo(startRpm);
+      held = await h.holdPedal(35);
+      await h.mark(`Manual 3rd: ${held.applied} % roll-on from ${Math.round(await h.rpmNow())} rpm`);
       await h.sleep(2500);
-      await h.mark('Manual: full-throttle roll-on in the same gear');
+      await held.release();
+      await h.mark('(release, brake back to the start rpm)');
+      await h.brakeTo(startRpm);
+      const fullFrom = Math.round(await h.rpmNow());
+      await h.pedal().focus();
       await h.pedal().press('End');
+      await page.waitForFunction(() => Number(document.querySelector('[role="slider"][aria-label="Throttle"]')?.getAttribute('aria-valuenow')) === 100, null, { timeout: 3000 });
+      await h.mark(`Manual 3rd: full-throttle roll-on from ${fullFrom} rpm`);
       await h.sleep(2500);
       await h.pedal().press('Home');
+      await h.mark('(lift)');
       await h.mode('Auto');
       await h.mark('end');
       await h.sleep(200);
@@ -288,7 +372,47 @@ try {
     }
     errorsAll.push(...errors);
   }
-  if (!onlyFallback && !onlyRevRange) {
+  if (onlyDrag) {
+    const { page, errors } = await openPage(false);
+    const h = helpers(page);
+    const finishTimes = () => page.locator('.lane-hud__time').allTextContents().then((t) => t.map((x) => x.includes('@')));
+    const races = [
+      ['dead-heat', LEXUS, LEXUS],
+      ['uneven', LEXUS, '2022-bugatti-chiron-super-sport-us-coupe-awd-7dct'],
+    ];
+    for (const [label, a, b] of races) {
+      await page.goto('http://localhost:4199/#/drag');
+      await page.evaluate(([x, y]) => {
+        const s = JSON.parse(localStorage.getItem('cps:v1:settings') ?? '{}');
+        localStorage.setItem('cps:v1:settings', JSON.stringify({ ...s, dragLanes: [{ vehicleId: x, variant: 'stock' }, { vehicleId: y, variant: 'stock' }], dragDistance: 'quarter', launch: 'brake-boost' }));
+      }, [a, b]);
+      await page.reload();
+      await page.waitForSelector('.drag');
+      await h.sound(true);
+      await h.start();
+      await page.getByRole('button', { name: /Start race|Race again/ }).click();
+      await h.mark('staging and launch');
+      // Phase marks from the HUD: each lane shows its ET once it has crossed the line.
+      let seen = [false, false];
+      const t0 = Date.now();
+      while (!seen.every(Boolean) && Date.now() - t0 < 60_000) {
+        const now = await finishTimes();
+        const fresh = now.map((done, i) => done && !seen[i]);
+        if (fresh.some(Boolean)) {
+          const lanes = fresh.map((f, i) => (f ? (i === 0 ? 'A (left)' : 'B (right)') : null)).filter(Boolean);
+          await h.mark(`lane${lanes.length > 1 ? 's' : ''} ${lanes.join(' and ')} past the line: run-out`);
+        }
+        seen = now.map((d, i) => d || seen[i]);
+        await h.sleep(20);
+      }
+      await page.getByRole('button', { name: 'Race again' }).waitFor({ timeout: 30_000 });
+      await h.mark('after the playback');
+      await h.sleep(500);
+      report.runs[`drag-${label}`] = await h.stop(`drag-${label}`);
+    }
+    errorsAll.push(...errors);
+  }
+  if (!onlyFallback && !onlyRevRange && !onlyDrag) {
   const { page, errors } = await openPage(false);
   const h = helpers(page);
 
@@ -465,7 +589,7 @@ try {
   }
 
   // AudioWorklet unavailable: the main-thread fallback must still play.
-  if (!onlyRevRange) {
+  if (!onlyRevRange && !onlyDrag) {
   const fb = await openPage(true);
   const f = helpers(fb.page);
   await f.loadCar(LEXUS);
@@ -482,10 +606,14 @@ try {
   }
 } finally {
   report.pageErrors = errorsAll;
-  writeFileSync(join(out, onlyFallback ? 'app-check-fallback.json' : onlyRevRange ? 'app-check-rev-range.json' : 'app-check.json'), JSON.stringify(report, null, 1));
+  writeFileSync(join(out, onlyFallback ? 'app-check-fallback.json' : onlyRevRange ? 'app-check-rev-range.json' : onlyDrag ? 'app-check-drag.json' : 'app-check.json'), JSON.stringify(report, null, 1));
+  const range = (x) => (x ? `${x.min}–${x.max}` : '—');
   for (const [name, run] of Object.entries(report.runs)) {
     console.log(`${name} (${run.seconds} s, worklet voices ${run.worklets}, main-thread nodes ${run.mainThreadNodes})`);
-    for (const p of run.phases) console.log(`  ${p.label.padEnd(60)} ${String(p.lufs).padStart(6)} LUFS  TP ${String(p.truePeakDb).padStart(6)}  clicks ${p.clicks}  dropouts ${p.dropouts}  gear ${p.gearAtStart}`);
+    for (const p of run.phases) {
+      console.log(`  ${p.label.padEnd(60)} ${String(p.lufs).padStart(6)} LUFS  L ${p.rmsLeftDb} R ${p.rmsRightDb} dB  TP ${String(p.truePeakDb).padStart(6)}  clicks ${p.clicks}  dropouts ${p.dropouts}`);
+      console.log(`  ${''.padEnd(60)} driven: pedal ${range(p.driven.throttlePct)} % brake ${range(p.driven.brakePct)} % gear ${p.driven.gears.join(',') || '—'} rpm ${range(p.driven.rpm)}`);
+    }
   }
   console.log('page errors:', errorsAll);
   await browser.close();

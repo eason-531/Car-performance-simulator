@@ -1,4 +1,5 @@
 import { useDeferredValue, useMemo } from 'react';
+import { GearingPanel } from '../components/GearingPanel';
 import { LineChart } from '../components/LineChart';
 import { Icon } from '../components/Icon';
 import { CarSwitcher } from '../components/catalog/CarPicker';
@@ -164,6 +165,8 @@ export function TuningView() {
               ))}
             </div>
           </Panel>
+
+          <GearingPanel spec={spec} tuning={tuning} tunedVehicle={tunedVehicle} onChange={(gearing) => update({ gearing })} />
 
           <Panel title="Weight" subtitle={`Curb ${fmt(spec.chassis.curbMassKg)} kg + ${DRIVER_MASS_KG} kg driver`}>
             <Slider

@@ -1,5 +1,6 @@
 import type { AccGapSettings } from '../assist/accGap';
 import { loadBindings, persistBindings, type ControlBindings } from '../input/bindings';
+import { buildProfileFile, mergeResults, openProfile, parseProfileFile, type ProfileFile, type ProfileMeta } from '../storage/profile';
 import { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react';
 import { CATALOG, OWNER_IDS } from '../data/catalog';
 import type { CatalogEntry } from '../data/catalog/types';
@@ -9,9 +10,9 @@ import type { TimingBasis } from '../physics/metrics';
 import type { LaunchTechnique } from '../physics/runners';
 import type { DriveMode } from '../physics/gearbox';
 import type { ShiftMode, SimVehicle } from '../physics/types';
-import { createBrowserStore, type KeyValueStore } from '../storage/kv';
+import { createBrowserStore, readJson, type KeyValueStore } from '../storage/kv';
 import { addResult, createResult, loadResults, persistResults, removeResult, type NewResult, type SavedResult } from '../storage/results';
-import { loadSettings, persistSettings, type AppSettings, type CarChoice } from '../storage/settings';
+import { SETTINGS_KEY, loadSettings, persistSettings, unknownSettingsFields, type AppSettings, type CarChoice, type DragDistance, type DynoSettings, type LiveTrafficSettings } from '../storage/settings';
 import { buildSimVehicle } from '../tuning/buildSimVehicle';
 import { defaultTuning, type TuningConfig } from '../tuning/tuning';
 
@@ -21,6 +22,7 @@ interface State {
 }
 
 type Action =
+  | { type: 'load'; settings: AppSettings; results: SavedResult[] }
   | { type: 'patchSettings'; patch: Partial<AppSettings> }
   | { type: 'setTuning'; id: string; tuning: TuningConfig | null }
   | { type: 'toggleFavorite'; id: string }
@@ -30,6 +32,8 @@ type Action =
 
 function reducer(state: State, action: Action): State {
   switch (action.type) {
+    case 'load':
+      return { settings: action.settings, results: action.results };
     case 'patchSettings':
       return { ...state, settings: { ...state.settings, ...action.patch } };
     case 'setTuning': {
@@ -82,6 +86,12 @@ export interface AppContextValue {
   /** ACC following gap (global, saved). */
   setAccGap(gap: AccGapSettings): void;
   setClusterLayout(index: number): void;
+  /** Live Drive traffic, seed and road (saved; restored when Live Drive opens). */
+  setLiveTraffic(traffic: LiveTrafficSettings): void;
+  setDragDistance(distance: DragDistance): void;
+  setDyno(patch: Partial<DynoSettings>): void;
+  /** Powertrain sound wanted (saved). */
+  setSound(on: boolean): void;
   isFavorite(id: string): boolean;
   toggleFavorite(id: string): void;
   /** Simulation model for a vehicle with its current tune (or stock). Memoised. */
@@ -94,12 +104,24 @@ export interface AppContextValue {
   /** Keyboard, controller and wheel bindings for the driving actions (stored separately from settings). */
   controls: ControlBindings;
   setControls(controls: ControlBindings): void;
+  /** The stored profile's version record (see storage/profile.ts). */
+  profile: ProfileMeta;
+  /** Everything remembered on this device as one backup file (saved results optional). */
+  exportProfile(includeResults: boolean): ProfileFile;
+  /** Restore a profile (or a Results export) file; returns what was restored, or why nothing was. */
+  importProfile(text: string): ImportOutcome;
 }
+
+export type ImportOutcome =
+  | { ok: true; kind: 'profile' | 'results'; settings: boolean; controls: boolean; results: number; newer: boolean; version: number }
+  | { ok: false; error: string };
 
 const AppContext = createContext<AppContextValue | null>(null);
 
 export function AppProvider({ children, store }: { children: ReactNode; store?: KeyValueStore }) {
   const kv = useMemo(() => store ?? createBrowserStore(), [store]);
+  // Bring stored data up to this version's profile before anything is loaded.
+  const [profile] = useState<ProfileMeta>(() => openProfile(kv));
   const [state, dispatch] = useReducer(reducer, undefined, () => ({
     settings: loadSettings(kv),
     results: loadResults(kv),
@@ -145,6 +167,39 @@ export function AppProvider({ children, store }: { children: ReactNode; store?: 
     setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 2600);
   }, []);
 
+  const exportProfile = useCallback(
+    (includeResults: boolean) =>
+      buildProfileFile({ settings: state.settings, controls, results: state.results, extraSettings: unknownSettingsFields(readJson(kv, SETTINGS_KEY)) }, { includeResults }),
+    [kv, state.settings, state.results, controls],
+  );
+  const importProfile = useCallback(
+    (text: string): ImportOutcome => {
+      const parsed = parseProfileFile(text);
+      if (!parsed.ok) return parsed;
+      const settings = parsed.settings ?? state.settings;
+      const results = parsed.results ? mergeResults(state.results, parsed.results) : state.results;
+      if (parsed.settings) {
+        // Fields a newer version stored travel with the file; keep them for that version.
+        kv.set(SETTINGS_KEY, JSON.stringify({ ...parsed.extraSettings, ...settings }));
+      }
+      if (parsed.controls) {
+        setControlsState(parsed.controls);
+        persistBindings(kv, parsed.controls);
+      }
+      dispatch({ type: 'load', settings, results });
+      return {
+        ok: true,
+        kind: parsed.kind,
+        settings: !!parsed.settings,
+        controls: !!parsed.controls,
+        results: parsed.results?.length ?? 0,
+        newer: parsed.newer,
+        version: parsed.version,
+      };
+    },
+    [kv, state.settings, state.results],
+  );
+
   const value = useMemo<AppContextValue>(() => {
     const activeVehicle = getVehicle(state.settings.activeVehicleId);
     const patch = (p: Partial<AppSettings>) => dispatch({ type: 'patchSettings', patch: p });
@@ -172,6 +227,12 @@ export function AppProvider({ children, store }: { children: ReactNode; store?: 
       setTestCompare: (choice) => patch({ testCompare: choice }),
       setAccGap: (accGap) => patch({ accGap }),
       setClusterLayout: (clusterLayout) => patch({ clusterLayout }),
+      setLiveTraffic: (liveTraffic) => patch({ liveTraffic }),
+      setDragDistance: (dragDistance) => patch({ dragDistance }),
+      setDyno: (p) => patch({ dyno: { ...state.settings.dyno, ...p } }),
+      setSound: (sound) => {
+        if (sound !== state.settings.sound) patch({ sound });
+      },
       isFavorite: (id) => state.settings.favorites.includes(id),
       toggleFavorite: (id) => dispatch({ type: 'toggleFavorite', id }),
       simVehicle,
@@ -186,8 +247,11 @@ export function AppProvider({ children, store }: { children: ReactNode; store?: 
       notify,
       controls,
       setControls,
+      profile,
+      exportProfile,
+      importProfile,
     };
-  }, [state, persistent, simVehicle, toasts, notify, controls, setControls]);
+  }, [state, persistent, simVehicle, toasts, notify, controls, setControls, profile, exportProfile, importProfile]);
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
 }

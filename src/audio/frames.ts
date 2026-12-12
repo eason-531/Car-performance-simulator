@@ -20,6 +20,14 @@ export interface SoundFrame {
   cvtStep?: boolean;
   fuelCut?: boolean;
   powerKw?: number;
+  /** Heard from outside (Drag Race voices only): distance from the listener, m. */
+  distanceM?: number;
+  /** Road speed for tyre roar and brake hiss, km/h. */
+  speedKmh?: number;
+  /** Brake pedal 0…1 (brake hiss). */
+  brake?: number;
+  /** Extra attenuation, dB (≤ 0), e.g. the fade at the end of a playback. */
+  fadeDb?: number;
 }
 
 /**

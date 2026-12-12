@@ -135,9 +135,11 @@ describe('ACC settings page (UI)', () => {
       act(() => input().focus());
       fireEvent.change(input(), { target: { value: typed } });
       const use = screen.getByRole('button', { name: 'Use custom gap' });
-      // The field loses focus first, and React applies that before the click (as in a browser).
+      // The field loses focus first, and React applies that before the click (as in a browser). Leaving the field
+      // already saves the number (not yet in use), so it is remembered even without the click.
       act(() => use.focus());
-      expect(input().value).toBe(typed);
+      expect(Number(input().value)).toBe(Number(typed));
+      expect(saved(store).accGap).toEqual({ choice: 'default', custom: expected });
       fireEvent.click(use);
       expect(saved(store).accGap).toEqual({ choice: 'custom', custom: expected });
       view.unmount();
@@ -168,6 +170,41 @@ describe('ACC settings page (UI)', () => {
     view.unmount();
     renderAt('#/drive', store);
     expect(within(document.querySelector('.drive__lower')!).getByRole('button', { name: 'Following gap: custom, 0.1 s' }).getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('a custom 0.5 s typed and confirmed with Enter is used, saved, and the same on every car after a reload', () => {
+    const store = createMemoryStore();
+    store.set(SETTINGS_KEY, JSON.stringify({ activeVehicleId: LEXUS }));
+    let view = renderAt('#/acc', store);
+    fireEvent.change(input(), { target: { value: '0.5' } });
+    fireEvent.keyDown(input(), { key: 'Enter' });
+    expect(saved(store).accGap).toEqual({ choice: 'custom', custom: { mode: 'time', timeS: 0.5, distanceM: 40 } });
+    expect(choices().getByRole('radio', { name: /^Custom/ }).getAttribute('aria-checked')).toBe('true');
+    view.unmount();
+    // Next visit, on each car: the same 0.5 s in Live Drive and on the ACC page.
+    for (const car of [LEXUS, SKODA, '2012-lexus-lfa-us-coupe-rwd-6amt']) {
+      store.set(SETTINGS_KEY, JSON.stringify({ ...saved(store), activeVehicleId: car }));
+      view = renderAt('#/drive', store);
+      expect(within(document.querySelector('.drive__lower')!).getByRole('button', { name: 'Following gap: custom, 0.5 s' }).getAttribute('aria-pressed')).toBe('true');
+      view.unmount();
+      view = renderAt('#/acc', store);
+      expect(document.querySelector('.acc__current-value')!.textContent).toBe('0.5 s');
+      expect(input().value).toBe('0.5');
+      view.unmount();
+    }
+    expect(saved(store).accGap).toEqual({ choice: 'custom', custom: { mode: 'time', timeS: 0.5, distanceM: 40 } });
+  });
+
+  it('a step or a typed number on a fresh profile is remembered even if it is not used yet', () => {
+    const store = createMemoryStore();
+    store.set(SETTINGS_KEY, JSON.stringify({ activeVehicleId: LEXUS }));
+    const view = renderAt('#/acc', store);
+    fireEvent.click(screen.getByRole('button', { name: 'Decrease by 0.1 s' }));
+    expect(saved(store).accGap).toEqual({ choice: 'default', custom: { mode: 'time', timeS: 1.7, distanceM: 40 } });
+    view.unmount();
+    renderAt('#/acc', store);
+    expect(input().value).toBe('1.7');
+    expect(choices().getByRole('radio', { name: /^Custom/ }).textContent).toContain('1.7 s');
   });
 
   it('presets and Reset: reset returns to Default and the saved custom gap stays available', () => {

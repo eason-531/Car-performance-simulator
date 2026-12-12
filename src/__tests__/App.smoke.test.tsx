@@ -76,6 +76,32 @@ describe('App (smoke)', () => {
     expect(screen.getByText('Stock configuration')).toBeTruthy();
   });
 
+  it('changes gear ratios and the final drive in Tuning, saves them and restores them after a reload', () => {
+    const view = renderApp();
+    openView('Tuning');
+    const gears = screen.getByRole('group', { name: 'Gear ratios' });
+    // The Lexus has eight gears, each with a ratio slider.
+    expect(within(gears).getAllByRole('slider')).toHaveLength(8);
+    fireEvent.click(screen.getByRole('button', { name: 'Raise 1st gear ratio by 0.01' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Shorter +5 %' }));
+    expect(screen.getByRole('button', { name: 'Reset gearing' })).toBeTruthy();
+    const saved = JSON.parse(store.get('cps:v1:settings') ?? '{}') as { tunings: Record<string, { gearing: { ratios: (number | null)[]; finalDrive: number | null } }> };
+    const g = saved.tunings['lexus-is200t-2016-tw'].gearing;
+    expect(g.ratios[0]).toBe(4.606);
+    expect(g.ratios.slice(1).every((r) => r === null)).toBe(true);
+    expect(g.finalDrive).toBe(3.29);
+    // A fresh start on the same device shows the same tune.
+    view.unmount();
+    renderApp();
+    openView('Tuning');
+    expect(screen.getByText('4.606')).toBeTruthy();
+    expect(screen.getByText('3.290')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Shorter +5 %' }).getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(screen.getByRole('button', { name: 'Reset gearing' }));
+    expect(screen.queryByRole('button', { name: 'Reset gearing' })).toBeNull();
+    expect(screen.getByText('Stock configuration')).toBeTruthy();
+  });
+
   it('runs a drag race to the finish and shows the winner', () => {
     renderApp();
     openView('Drag');

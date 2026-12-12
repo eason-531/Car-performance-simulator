@@ -197,23 +197,52 @@ function validBinding(v: unknown): v is Binding | null {
   return false;
 }
 
-/** Saved bindings (unknown actions and malformed entries are dropped; missing ones use the defaults). */
-export function loadBindings(kv: KeyValueStore): ControlBindings {
+/** Version of the stored bindings record (`{ version, slots }`). */
+export const CONTROLS_VERSION = VERSION;
+
+/**
+ * Bindings from a stored or imported `{ version, slots }` record: unknown actions and malformed entries are
+ * dropped, missing ones use the defaults, and a record of another version is ignored (defaults).
+ */
+export function parseBindings(raw: unknown): ControlBindings {
   const out: ControlBindings = { key: {}, key2: {}, pad: {}, wheel: {} };
-  try {
-    const raw = kv.get(CONTROLS_KEY);
-    if (!raw) return out;
-    const parsed = JSON.parse(raw) as { version?: number; slots?: Record<string, Record<string, unknown>> };
-    if (parsed.version !== VERSION || !parsed.slots) return out;
-    for (const s of SLOTS) {
-      const src = parsed.slots[s];
-      if (!src || typeof src !== 'object') continue;
-      for (const a of ACTIONS) if (a.id in src && validBinding(src[a.id])) out[s][a.id] = src[a.id] as Binding | null;
-    }
-  } catch {
-    /* corrupt storage: defaults */
+  if (!raw || typeof raw !== 'object') return out;
+  const parsed = raw as { version?: number; slots?: Record<string, Record<string, unknown>> };
+  if (parsed.version !== VERSION || !parsed.slots || typeof parsed.slots !== 'object') return out;
+  for (const s of SLOTS) {
+    const src = parsed.slots[s];
+    if (!src || typeof src !== 'object') continue;
+    for (const a of ACTIONS) if (a.id in src && validBinding(src[a.id])) out[s][a.id] = src[a.id] as Binding | null;
   }
   return withoutDuplicates(out);
+}
+
+/** Saved bindings (unknown actions and malformed entries are dropped; missing ones use the defaults). */
+export function loadBindings(kv: KeyValueStore): ControlBindings {
+  try {
+    const raw = kv.get(CONTROLS_KEY);
+    return parseBindings(raw ? (JSON.parse(raw) as unknown) : null);
+  } catch {
+    /* corrupt storage: defaults */
+    return emptyBindings();
+  }
+}
+
+/** The stored form of a set of bindings. */
+export function bindingsRecord(b: ControlBindings): { version: number; slots: ControlBindings } {
+  return { version: VERSION, slots: b };
+}
+
+/** How many actions differ from the defaults, per device. */
+export function changedBindings(b: ControlBindings): Record<Device, number> {
+  const out: Record<Device, number> = { keyboard: 0, pad: 0, wheel: 0 };
+  for (const slot of SLOTS) {
+    for (const a of ACTIONS) {
+      if (b[slot][a.id] === undefined) continue;
+      if (JSON.stringify(bindingOf(b, slot, a.id)) !== JSON.stringify(defaultBinding(slot, a.id))) out[deviceOf(slot)]++;
+    }
+  }
+  return out;
 }
 
 /**
@@ -237,7 +266,7 @@ export function withoutDuplicates(b: ControlBindings): ControlBindings {
 }
 
 export function persistBindings(kv: KeyValueStore, b: ControlBindings): boolean {
-  return kv.set(CONTROLS_KEY, JSON.stringify({ version: VERSION, slots: b }));
+  return kv.set(CONTROLS_KEY, JSON.stringify(bindingsRecord(b)));
 }
 
 export function emptyBindings(): ControlBindings {

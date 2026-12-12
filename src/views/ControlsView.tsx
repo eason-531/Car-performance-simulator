@@ -1,4 +1,5 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
+import { ProfilePanel } from '../components/ProfilePanel';
 import { Button, Segmented } from '../components/ui';
 import { ACTIONS, ACTION_GROUPS, actionDef, type ActionDef, type ActionId } from '../input/actions';
 import {
@@ -17,6 +18,8 @@ import { padFor, pedalValue, readPads, steerFromAxis, type PadSnapshot } from '.
 import { useApp } from '../state/AppState';
 
 type DeviceTab = 'keyboard' | 'pad' | 'wheel';
+/** The device tabs, plus the profile (everything remembered on this device, with backup and restore). */
+type Tab = DeviceTab | 'profile';
 const TAB_SLOTS: Record<DeviceTab, Slot[]> = { keyboard: ['key', 'key2'], pad: ['pad'], wheel: ['wheel'] };
 const SLOT_LABEL: Record<Slot, string> = { key: 'Key', key2: 'Alternate key', pad: 'Controller', wheel: 'Wheel' };
 /** Keys that are never captured (they navigate or cancel). */
@@ -100,12 +103,12 @@ function liveValue(b: Binding | null, pads: readonly PadSnapshot[]): number | nu
 export function ControlsView() {
   const app = useApp();
   const bindings = app.controls;
-  const [tab, setTab] = useState<DeviceTab>('keyboard');
+  const [tab, setTab] = useState<Tab>(() => (typeof window !== 'undefined' && window.location.hash.includes('controls/profile') ? 'profile' : 'keyboard'));
   const [capture, setCapture] = useState<Capture | null>(null);
   const [pending, setPending] = useState<Pending | null>(null);
   const [calibrating, setCalibrating] = useState<{ slot: Slot; action: ActionId; step: number; values: number[] } | null>(null);
   const pads = usePads();
-  const slots = TAB_SLOTS[tab];
+  const slots = tab === 'profile' ? [] : TAB_SLOTS[tab];
   const statusRef = useRef<HTMLDivElement>(null);
 
   const commit = useCallback(
@@ -205,7 +208,7 @@ export function ControlsView() {
   return (
     <div className="view controls">
       <div className="view__bar">
-        <Segmented<DeviceTab>
+        <Segmented<Tab>
           ariaLabel="Device"
           value={tab}
           onChange={(t) => {
@@ -218,14 +221,21 @@ export function ControlsView() {
             { value: 'keyboard', label: 'Keyboard' },
             { value: 'pad', label: 'Controller' },
             { value: 'wheel', label: 'Wheel' },
+            { value: 'profile', label: 'Profile' },
           ]}
         />
-        <div className="view__bar-actions">
-          <Button icon="reset" onClick={() => app.setControls(restoreDefaults(bindings, slots))}>
-            Restore {tab === 'keyboard' ? 'keyboard' : tab === 'pad' ? 'controller' : 'wheel'} defaults
-          </Button>
-        </div>
+        {tab !== 'profile' && (
+          <div className="view__bar-actions">
+            <Button icon="reset" onClick={() => app.setControls(restoreDefaults(bindings, slots))}>
+              Restore {tab === 'keyboard' ? 'keyboard' : tab === 'pad' ? 'controller' : 'wheel'} defaults
+            </Button>
+          </div>
+        )}
       </div>
+      {tab === 'profile' ? (
+        <ProfilePanel />
+      ) : (
+        <>
 
       <div className="controls__status" ref={statusRef} tabIndex={-1} role="status" aria-live="polite">
         {captureText && (
@@ -349,9 +359,12 @@ export function ControlsView() {
         })}
       </div>
       <p className="controls__note">
-        Bindings are saved on this device. Presses act once each (cruise speed keys repeat while held); a control held while its device connects or while
-        the app regains focus has to be released first. Touch pedals and on-screen paddles always work alongside.
+        Bindings are saved on this device with the rest of your profile (Profile tab: backup and restore). Presses act once each (cruise speed keys repeat
+        while held); a control held while its device connects or while the app regains focus has to be released first. Touch pedals and on-screen paddles
+        always work alongside.
       </p>
+        </>
+      )}
     </div>
   );
 }

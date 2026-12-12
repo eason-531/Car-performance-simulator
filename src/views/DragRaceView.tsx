@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { DRAG_LANE_MIX_DB, PowertrainSound, SoundButton } from '../audio/PowertrainAudio';
+import { DRAG_PLAYBACK_TAIL_S, dragSoundFrames } from '../audio/dragSound';
 import { Icon } from '../components/Icon';
 import { CarPickerDialog } from '../components/catalog/CarPicker';
 import { ClassBadge } from '../components/catalog/CatalogBrowser';
@@ -9,17 +10,17 @@ import { usePlayback } from '../hooks/usePlayback';
 import { assignSeries } from '../lib/colors';
 import { findEntry } from '../data/catalog';
 import { getVehicle } from '../data/vehicles';
-import type { CarChoice } from '../storage/settings';
+import type { CarChoice, DragDistance } from '../storage/settings';
 import { fmt, fmtSeconds } from '../lib/format';
 import { isContinuousCvt } from '../physics/gearbox';
 import { computeDyno } from '../physics/dyno';
 import { DISTANCES_M } from '../physics/metrics';
-import { launchThrottle, runDragRace, sampleAt, type DragLaneResult, type LaunchTechnique } from '../physics/runners';
+import { runDragRace, sampleAt, type DragLaneResult, type LaunchTechnique } from '../physics/runners';
 import { useApp } from '../state/AppState';
 import { defaultTuning, describeTuning } from '../tuning/tuning';
 import type { VehicleSpec } from '../data/types';
 
-type DistanceKey = 'eighth' | 'quarter' | 'half' | 'km';
+type DistanceKey = DragDistance;
 const DISTANCES: Record<DistanceKey, { label: string; m: number }> = {
   eighth: { label: '⅛ mile', m: DISTANCES_M.eighthMile },
   quarter: { label: '¼ mile', m: DISTANCES_M.quarterMile },
@@ -36,7 +37,8 @@ export function DragRaceView() {
   const app = useApp();
   const lanes = app.settings.dragLanes;
   const [picking, setPicking] = useState<0 | 1 | null>(null);
-  const [distanceKey, setDistanceKey] = useState<DistanceKey>('quarter');
+  const distanceKey = app.settings.dragDistance;
+  const setDistanceKey = app.setDragDistance;
   const launch = app.settings.launch;
   const distance = DISTANCES[distanceKey].m;
 
@@ -52,7 +54,9 @@ export function DragRaceView() {
   const colors = [laneStyles.get('A')!.color, laneStyles.get('B')!.color];
   const labels = lanes.map((l, i) => `${specs[i].shortName}${l.variant === 'stock' ? ' (stock)' : ''}`);
 
-  const duration = Math.max(...race.lanes.map((l) => l.elapsedS ?? l.trace[l.trace.length - 1].t)) + 1.2;
+  // The playback runs on after the last car crosses the line: its lift, coast-down and gentle braking are heard
+  // fading away, then the sound fades out.
+  const duration = Math.max(...race.lanes.map((l) => l.elapsedS ?? l.trace[l.trace.length - 1].t)) + DRAG_PLAYBACK_TAIL_S;
   const playback = usePlayback(duration, 1, race);
   const [phase, setPhase] = useState<Phase>('setup');
   const [tree, setTree] = useState(0);
@@ -96,6 +100,7 @@ export function DragRaceView() {
   // Track positions keep moving past the line; HUD readouts freeze at each car's finish.
   const pos = race.lanes.map((l) => sampleAt(l.trace, raceTime));
   const hud = race.lanes.map((l) => sampleAt(l.trace, l.elapsedS !== null ? Math.min(raceTime, l.elapsedS) : raceTime));
+  const soundFrames = dragSoundFrames(race.lanes.map((l) => l.trace), race.distanceM, raceTime, duration, launch);
 
   const setLane = (i: 0 | 1, patch: Partial<CarChoice>) => app.setDragLane(i, { ...lanes[i], ...patch });
 
@@ -134,7 +139,8 @@ export function DragRaceView() {
           spec={specs[i]}
           pan={i === 0 ? -0.45 : 0.45}
           mixDb={DRAG_LANE_MIX_DB}
-          frame={playback.playing ? { ...pos[i], throttle: launchThrottle(launch, raceTime) } : null}
+          spatial
+          frame={playback.playing ? soundFrames[i] : null}
         />
       ))}
       <div className="drag__setup">

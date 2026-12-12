@@ -1,5 +1,6 @@
 import type { VehicleSpec } from '../data/types';
 import { TIRE_COMPOUNDS, getTireCompound } from '../data/tires';
+import { describeGearing, isStockGearing, sanitizeGearing, stockGearing, type GearingTuning } from './gearing';
 
 export type EcuStage = 'stock' | 'stage1';
 
@@ -21,6 +22,8 @@ export interface TuningConfig {
   speedLimiter: boolean;
   /** Overrides for estimated parameters (null = use the vehicle data). */
   overrides: TuningOverrides;
+  /** Gear ratios and final drive (or an electric car's reduction); `null` entries keep the car's own. */
+  gearing: GearingTuning;
   /**
    * Electric cars with a driver boost (e.g. N Grin Boost): whether it is linked
    * to launches (N Launch Control with the boost link, MEDIUM or HIGH road grip; timed runs start with it).
@@ -46,6 +49,7 @@ export function defaultTuning(spec: VehicleSpec): TuningConfig {
     weightDeltaKg: 0,
     speedLimiter: spec.speedLimiterKmh !== null,
     overrides: { dragCoefficient: null, frontalAreaM2: null, drivetrainEfficiency: null },
+    gearing: stockGearing(),
   };
 }
 
@@ -61,11 +65,12 @@ export function isStock(spec: VehicleSpec, t: TuningConfig): boolean {
     t.overrides.dragCoefficient === null &&
     t.overrides.frontalAreaM2 === null &&
     t.overrides.drivetrainEfficiency === null &&
+    isStockGearing(t.gearing) &&
     (t.electricBoostArmed === undefined || t.electricBoostArmed === (spec.electric?.boost?.armedByDefault ?? false))
   );
 }
 
-/** Short human-readable summary, e.g. "Stage 1 · +5 % · UHP tires · +80 kg". */
+/** Short human-readable summary, e.g. "Stage 1 · +5 % · UHP tires · +80 kg · Final drive 4.10". */
 export function describeTuning(spec: VehicleSpec, t: TuningConfig): string {
   if (isStock(spec, t)) return 'Stock';
   const parts: string[] = [];
@@ -77,6 +82,8 @@ export function describeTuning(spec: VehicleSpec, t: TuningConfig): string {
     if (size) parts.push(size.label);
   }
   if (t.weightDeltaKg !== 0) parts.push(`${t.weightDeltaKg > 0 ? '+' : ''}${t.weightDeltaKg} kg`);
+  const gearing = describeGearing(spec, t.gearing);
+  if (gearing) parts.push(gearing);
   if (!t.speedLimiter && spec.speedLimiterKmh !== null) parts.push('No limiter');
   const o = t.overrides;
   if (o.dragCoefficient !== null || o.frontalAreaM2 !== null || o.drivetrainEfficiency !== null) parts.push('Custom params');
@@ -114,6 +121,7 @@ export function sanitizeTuning(spec: VehicleSpec, raw: unknown): TuningConfig {
       frontalAreaM2: clampOrNull(o.frontalAreaM2, L.frontalAreaM2.min, L.frontalAreaM2.max),
       drivetrainEfficiency: clampOrNull(o.drivetrainEfficiency, L.drivetrainEfficiency.min, L.drivetrainEfficiency.max),
     },
+    gearing: sanitizeGearing(spec, r.gearing),
     ...(spec.electric?.boost?.trigger === 'driver' && typeof r.electricBoostArmed === 'boolean' ? { electricBoostArmed: r.electricBoostArmed } : {}),
   };
 }

@@ -28,9 +28,9 @@ export const VIEWS: readonly ViewDef[] = [
   { id: 'tests', label: 'Tests', title: 'Acceleration tests', description: '0–100, 0–200 km/h and quarter mile', icon: 'tests', component: TestsView },
   { id: 'drag', label: 'Drag', title: 'Drag race', description: 'Head-to-head from a standing start', icon: 'drag', component: DragRaceView },
   { id: 'dyno', label: 'Dyno', title: 'Dyno', description: 'Power, torque and boost versus rpm', icon: 'dyno', component: DynoView },
-  { id: 'tuning', label: 'Tuning', title: 'Tuning', description: 'ECU, tires, weight and model parameters', icon: 'tuning', component: TuningView },
+  { id: 'tuning', label: 'Tuning', title: 'Tuning', description: 'ECU, tires, gearing, weight and model parameters', icon: 'tuning', component: TuningView },
   { id: 'results', label: 'Results', title: 'Saved results', description: 'Stored on this device — compare runs side by side', icon: 'results', component: ResultsView },
-  { id: 'controls', label: 'Controls', title: 'Controls', description: 'Keyboard, controller and wheel bindings for driving', icon: 'controls', component: ControlsView },
+  { id: 'controls', label: 'Controls', title: 'Controls', description: 'Keyboard, controller and wheel bindings for driving, and your saved profile', icon: 'controls', component: ControlsView },
   { id: 'garage', label: 'Garage', title: 'Garage', description: 'My Garage, the full car catalog, specifications and sources', icon: 'garage', component: GarageView },
   { id: 'acc', label: 'ACC', title: 'ACC settings', description: 'Following gap for Auto Drive on every car', icon: 'acc', component: AccView },
 ];

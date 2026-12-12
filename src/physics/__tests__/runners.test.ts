@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { runAccelerationRun, runDragRace } from '../runners';
+import { RUN_OUT_BRAKE, RUN_OUT_BRAKE_DELAY_S, RUN_OUT_LIFT_S, runAccelerationRun, runDragRace, runOutPedals, sampleAt } from '../runners';
 import { lexus, sim, skoda, VEHICLES } from '../../test-helpers';
 
 describe('acceleration runs', () => {
@@ -76,5 +76,41 @@ describe('drag race', () => {
     const race = runDragRace(sim(skoda), sim(skoda), 201.168);
     expect(race.winner).toBeNull();
     expect(race.lanes[0].elapsedS).toBeCloseTo(race.lanes[1].elapsedS!, 9);
+  });
+
+  it('past the line each car lifts, coasts and brakes gently to a stop; the timed run is unchanged', () => {
+    const race = runDragRace(sim(lexus), sim(skoda), 402.336);
+    for (const [i, car] of [sim(lexus), sim(skoda)].entries()) {
+      const lane = race.lanes[i];
+      const et = lane.elapsedS!;
+      // The same car's ordinary run crosses the line at the same time (no run-out before the line).
+      const solo = runAccelerationRun(car, { launch: 'brake-boost', targetSpeedKmh: 0, targetDistanceM: 402.336, sampleIntervalS: 1 / 60 });
+      expect(solo.metrics.quarterMileS).toBeCloseTo(et, 6);
+      expect(lane.metrics.quarterMileS).toBeCloseTo(et, 6);
+      const after = lane.trace.filter((p) => p.t > et + 1e-9);
+      expect(after.length).toBeGreaterThan(100);
+      // Pedals recorded after the line: off the throttle after the lift, the brake squeezed on and held gently.
+      for (const p of after) {
+        expect(p.throttle).toBeDefined();
+        expect(p.brake).toBeDefined();
+        if (p.t > et + RUN_OUT_LIFT_S + 0.02) expect(p.throttle).toBe(0);
+        expect(p.brake!).toBeLessThanOrEqual(RUN_OUT_BRAKE + 1e-12);
+      }
+      // Slowing down once braking, never faster again, to a stop.
+      const braking = after.filter((p) => p.t > et + RUN_OUT_BRAKE_DELAY_S + 0.1);
+      for (let k = 1; k < braking.length; k++) expect(braking[k].speedKmh).toBeLessThanOrEqual(braking[k - 1].speedKmh + 1e-6);
+      expect(lane.trace[lane.trace.length - 1].speedKmh).toBeLessThan(0.5);
+      // A gentle stop: under about 0.4 g at any point.
+      for (const p of braking) expect(p.accelG).toBeGreaterThan(-0.45);
+      // The engine falls from the trap rpm (no full-throttle drone frozen at the last sample).
+      expect(sampleAt(lane.trace, et + 6).rpm).toBeLessThan(sampleAt(lane.trace, et).rpm);
+    }
+  });
+
+  it('run-out pedals: lift after a moment, coast, then a ramped gentle brake', () => {
+    expect(runOutPedals(0, 1)).toEqual({ throttle: 1, brake: 0 });
+    expect(runOutPedals(RUN_OUT_LIFT_S + 0.01, 1)).toEqual({ throttle: 0, brake: 0 });
+    expect(runOutPedals(RUN_OUT_BRAKE_DELAY_S + 0.75, 1).brake).toBeCloseTo(RUN_OUT_BRAKE / 2, 9);
+    expect(runOutPedals(30, 1)).toEqual({ throttle: 0, brake: RUN_OUT_BRAKE });
   });
 });

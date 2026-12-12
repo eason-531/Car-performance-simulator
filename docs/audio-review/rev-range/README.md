@@ -231,10 +231,59 @@ above is measured. For Eason, about 10 minutes, with headphones and then the iPa
 
 ## Reproduce
 
+The published comparison is **before `66cfe71`** (main before the change) and **after `2a01235`** (the change). Name
+both: `voices.mjs` without `--base` compares against the merge base with `origin/main`, which after the merge is the
+current main head itself, so it would no longer reproduce this comparison (Codex P3
+`rev_range_reproduction_drops_historical_baseline_after_merge`).
+
+Regenerate the published evidence into a scratch folder and check it against the committed tables (the after commit's
+own script, in a worktree):
+
+```bash
+git worktree add ../cps-rev-range-after 2a01235
+cd ../cps-rev-range-after && npm ci
+node scripts/audio-review/voices.mjs --base 66cfe71 --out /tmp/rev-range-check/out --docs /tmp/rev-range-check/docs
+diff <(tail -n +5 docs/audio-review/rev-range/measurements.md) <(tail -n +5 /tmp/rev-range-check/docs/measurements.md)
+```
+
+The `diff` compares every table (the header line differs: the script at `2a01235` labels the after side "working
+tree"). Encoded MP3s and JPGs can differ at byte level with another ffmpeg or Chromium build; the tables are the
+checked evidence.
+
+To compare a later change against its own base, name both sides and keep the output out of this folder unless it is
+meant to be published (newer scripts write to `scripts/audio-review/out/voices/docs` unless `--docs` is given, and
+label the after side with its commit, noting uncommitted changes):
+
+```bash
+node scripts/audio-review/voices.mjs --base <before commit> --docs /tmp/voices-check
+```
+
+In the app (production build, headless Chromium):
+
 ```bash
 npm run build
-node scripts/audio-review/voices.mjs
 node scripts/audio-review/app-check.mjs --only rev-range
 ```
 
 Needs Playwright with Chromium and ffmpeg (`ebur128`, `libmp3lame`), as the existing review does.
+
+### In-app windows: what was actually driven
+
+The first in-app run labelled a phase "35 %" but stepped the pedal with four quick arrow presses, each adding 10 % to
+the *applied* pedal (which follows a request at a foot's speed), so the pedal settled near 20 % (Codex P3
+`live_drive_audio_harness_mislabels_light_pedal`). Since then:
+
+- the pedal's arrow keys step from the position last asked for, so four quick presses ask for exactly 40 % in the
+  app too (`src/components/Pedal.tsx`);
+- the harness holds a pointer on the touch pedal at the height that asks for 35 % and waits until the applied pedal
+  reads 35 % (±1) before the window starts;
+- the Manual roll-ons run in 3rd from the same start rpm (0.25 × red line, the offline review's start), braking back
+  to it between the light and the full-throttle window;
+- every window reports what was driven in it, read 20 times a second: applied pedal and brake (min, mean, max), the
+  gear shown and the engine-speed range. The labels name the measured pedal and start rpm.
+
+The level-matched comparison is the offline, fixed-gear one above (`voices.mjs`: identical simulator frames, 0.35 and
+1.0 pedal, both versions through the same trims and bus). The in-app windows are not level-matched between cars
+beyond the app's own trims; they show that the app plays the change without clicks, dropouts or errors, and the
+light/full contrast at the stated, measured input. The results are in
+[`app-check-rev-range.md`](app-check-rev-range.md).

@@ -85,11 +85,11 @@ export function AccView() {
   const commit = (select: boolean) => {
     const c = candidate();
     if (!c) return;
-    // Nothing saved yet: leaving the field keeps the typed number for "Use custom gap" (the button's click
-    // comes after the field's blur, and used to find the number already cleared).
-    if (!select && !settings.custom) return;
+    // Every valid number is saved as soon as it is committed (leaving the field, Enter, a step or the button),
+    // also before a custom gap was ever used, so it is there on the next visit. Because leaving the field saves
+    // it, the "Use custom gap" click that follows the field's blur finds the same number (Codex P2).
     setDraft(null);
-    // Editing an unselected custom gap saves it without switching to it; "Use custom gap" selects it.
+    // Leaving the field saves an unselected custom gap without switching to it; Enter and "Use custom gap" use it.
     app.setAccGap({ choice: select ? 'custom' : settings.choice, custom: c });
   };
   const step = (dir: 1 | -1) => {
@@ -97,7 +97,7 @@ export function AccView() {
     const next = mode === 'time' ? normaliseTime(base + dir * stepSize) : normaliseDistance(base + dir * stepSize);
     if (next === null) return;
     setDraft({ mode, text: mode === 'time' ? fmtGapS(next) : String(next) });
-    if (settings.custom) app.setAccGap({ ...settings, custom: mode === 'time' ? { ...saved, mode, timeS: next } : { ...saved, mode, distanceM: next } });
+    app.setAccGap({ ...settings, custom: mode === 'time' ? { ...saved, mode, timeS: next } : { ...saved, mode, distanceM: next } });
   };
   const switchMode = (m: CustomGapMode) => {
     setMode(m);
@@ -197,7 +197,8 @@ export function AccView() {
                   else commit(false);
                 }}
                 onKeyDown={(e) => {
-                  if (e.key === 'Enter') commit(false);
+                  // Enter does what the button beside the field does: save the number and use it.
+                  if (e.key === 'Enter') commit(true);
                 }}
               />
               <span className="acc__unit">{unit}</span>

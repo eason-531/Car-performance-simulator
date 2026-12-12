@@ -87,36 +87,76 @@ APIs) and is designed for iPad Safari.
     traffic from *Very sparse* to *Heavy*, a stop-and-go *Stuck* queue, an
     *Auto* mix that changes over time, and two repeatable tests. *Taiwan* and
     *Autobahn* presets set how traffic behaves, with an adjustable limit for
-    traffic. You change lanes yourself with the lane buttons. See
-    [Auto Drive and traffic](#auto-drive-and-traffic).
+    traffic. You change lanes yourself with the lane buttons. The density or
+    test, its seed, the road preset and the limit are remembered for the next
+    drive. See [Auto Drive and traffic](#auto-drive-and-traffic).
 - **Acceleration tests.** 0–100 and 0–200 km/h, 100–200, 0–60 mph, 60 ft, ⅛ and
   ¼ mile with trap speeds, and 1 km. Choose a brake-boost or a standard launch.
   - Speed, rpm (shift pattern) and boost traces share one crosshair.
   - Optional overlay of the other car's run.
   - Published reference figures are shown alongside for comparison.
 - **Drag race.** Lexus against Škoda, or any car against itself stock vs tuned,
-  over ⅛ mile, ¼ mile, ½ mile or 1 km. A Christmas-tree countdown is followed by
-  a chase camera, a minimap and a results card with winner, margin, ET and trap.
+  over ⅛ mile, ¼ mile, ½ mile or 1 km (the lanes and the distance are
+  remembered). A Christmas-tree countdown is followed by a chase camera, a
+  minimap and a results card with winner, margin, ET and trap. Past the line
+  each driver lifts and brakes gently to a stop (simulated, so the engine falls
+  away through its coasting downshifts), and the sound follows: the engine goes
+  off load, tyre roar and brake hiss remain, and the car fades and dulls with
+  distance from the camera, which follows the leader and stops at the finish
+  line. A car far behind the leader is quieter too, and the sound fades out at
+  the end of the playback. Before, a finished car kept sounding at full
+  throttle until the race ended.
 - **Powertrain sound** (speaker button in Live Drive, Tests and Drag Race; off
-  until you tap it). Every playable car has an engine or motor voice driven by
+  until you tap it; the choice is remembered, and a saved "on" starts with the
+  first tap or key press, since browsers only start audio from one). Every playable car has an engine or motor voice driven by
   the simulation: rpm, pedal, boost, rev limiter and the gearbox's own shifts.
   Voices are level-matched so cars sound equally loud at comparable load, while
   idle, part load and lift-off keep their contrast. See
   [Powertrain sound](#powertrain-sound).
 - **Dyno.** Power, torque and boost against rpm, at the crank or at the wheel.
   Tuned and stock curves overlay each other, with a synced crosshair, an
-  animated "dyno pull" and a table view.
+  animated "dyno pull" and a table view. During a pull a cursor sweeps the
+  graphs and the cards show the live reading at the cursor; when it ends the
+  printout is revealed: peak power, torque and boost marked on the graphs
+  (value @ rpm) and a **dyno sheet** with, per car, peak power (PS and kW) and
+  torque with their rpm, the other measuring point's peak and the drivetrain
+  loss, the power band (≥ 90 % of peak) and its mean power, the torque plateau
+  (≥ 95 % of peak), peak boost, power-to-weight and the sweep. Cars, crank or
+  wheel, stock baseline and table view are remembered.
 - **Tuning.**
   - Stage 1 ECU remap and a −30 % to +50 % power adjustment.
   - Tire sizes per car and five tire compounds.
   - Weight changes, with passenger presets.
+  - **Gearing**: every gear's ratio and the final drive (both output shafts of a
+    dual-clutch box scale together), with − / + steps of 0.01, quick ±5 / ±10 %
+    final-drive choices and, for each gear, its overall ratio, the road speed
+    at the rev limit on the chosen tyres (and stock's) and the recomputed
+    full-throttle upshift point. Each gear's range keeps it clear of its
+    neighbours, so the gears can never be put out of order. A CVT offers the
+    final drive only (its steps are a shift program), an electric car its motor
+    reduction (every motor and both speeds of a two-speed axle scale together,
+    the change speed moving with them); a hybrid's axle motors keep their own.
+    The automatic's shift points, the shift lights, the sound and every test
+    follow the new ratios.
   - Speed limiter on/off.
   - Overrides for every estimated model parameter: Cd, frontal area and
     drivetrain efficiency.
   - Predicted performance against stock updates live.
+  - Every tune is saved per car and restored the next time.
 - **Results.** Save tests, drag runs and live drives on the device. Compare up
   to four runs side by side with best values marked and a speed-vs-time overlay,
   or export them as JSON.
+- **Your profile** (Controls → Profile). Everything you set is remembered on the
+  device as you change it and comes back next time, also after an update: the
+  active car, every car's tune (gearing included), key, controller and wheel
+  bindings, Auto / Manual and Normal / Sport, the cluster layout, traffic, road
+  and seed, sound on or off, the ACC gap (one choice for every car, e.g. a
+  custom 0.5 s), test, drag and dyno choices, favourites and saved results. The
+  Profile tab lists what is saved, exports it as one backup file (results
+  optional) and restores one after a confirmation. The stored profile is
+  versioned with migrations, so later updates convert old data instead of
+  dropping it; the rules for that are in
+  [`docs/user-profile.md`](docs/user-profile.md).
 - **Garage.** *My Garage* holds the owner's cars; *All Cars* browses the
   catalog with search (case- and accent-insensitive), filters (brand, origin,
   market, class, body, use, era, drivetrain, transmission, powertrain),
@@ -315,6 +355,11 @@ browsers without one) from the same values the gauges show.
   roll-on sounds different from a light one in the same gear, while cruising
   stays quiet. References, measurements, spectrograms and level-matched clips
   are in [`docs/audio-review/rev-range`](docs/audio-review/rev-range/README.md).
+- **Drag Race.** Each car is heard from the chase camera: a car far behind
+  the leader is quieter, and past the line a car lifts, brakes gently (tyre
+  roar and brake hiss under the engine's overrun) and fades and dulls with
+  distance. Measurements before and after are in
+  [`docs/audio-review/drag-run-out`](docs/audio-review/drag-run-out/README.md).
 - **Level matching.** Each voice gets a gain so that a full-throttle sweep
   measures the same ITU-R BS.1770 loudness for every car; the gains are
   generated (`npm run generate:audio`) and a test fails if they go stale.
@@ -383,7 +428,9 @@ every playable car, also when you switch cars mid-drive:
   simulator's on every car for now. Factory ACC data never gates Auto Drive.
 - **Four quick presets**: 1 bar 1.0 s, 2 bars 1.5 s, 3 bars 2.0 s, 4 bars
   2.5 s (time gaps: 5 m at a stop plus that many seconds of travel).
-- **Custom** (ACC page): your own time gap, anything from 0 s to 5.0 s to the
+- **Custom** (ACC page): your own number is saved as soon as you enter it
+  (leaving the field, Enter, − / + or *Use custom gap*), so it is the same on
+  every car and on every visit; Enter also puts it in use. Your own time gap, anything from 0 s to 5.0 s to the
   hundredth of a second (the − / + buttons step 0.1 s; it grows with speed,
   5 m minimum at a stop, so 0 s follows at 5 m at every speed, and collision
   avoidance works the same at every setting), or a fixed distance, 5–250 m in 1 m
@@ -530,7 +577,8 @@ src/
   data/catalog/   Catalog types, spec builder, classes, generated stock stats,
                   filters/sorting, gaps report, and cars/ (one file per row)
   tuning/         Tuning config, validation, and SimVehicle builder (+ tests)
-  storage/        localStorage persistence with validation (+ tests)
+  storage/        localStorage persistence with validation, the versioned
+                  user profile (migrations, backup and restore) (+ tests)
   state/          React context: settings, tunings, saved results, toasts
   audio/          Powertrain sound: synthesizers (dsp/), per-car voicings,
                   AudioWorklet, loudness meter and calibration (+ tests)

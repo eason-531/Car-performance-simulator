@@ -17,6 +17,12 @@ export function Pedal({
   keyHint: string;
 }) {
   const pointer = useRef<number | null>(null);
+  /**
+   * Pedal position last asked for with the arrow keys. `value` is the applied pedal, which follows a request at a
+   * foot's speed, so stepping from it made quick presses add less than 10 % each (Codex P3
+   * live_drive_audio_harness_mislabels_light_pedal): four quick presses now ask for 40 % however fast they come.
+   */
+  const keyTarget = useRef<number | null>(null);
   const label = kind === 'throttle' ? 'Throttle' : 'Brake';
   const onChangeRef = useRef(onChange);
   useEffect(() => {
@@ -27,6 +33,7 @@ export function Pedal({
   useEffect(() => {
     const release = () => {
       pointer.current = null;
+      keyTarget.current = null;
       onChangeRef.current(0);
     };
     const visibility = () => {
@@ -50,6 +57,7 @@ export function Pedal({
   const down = (e: PointerEvent<HTMLDivElement>) => {
     if (pointer.current !== null) return;
     pointer.current = e.pointerId;
+    keyTarget.current = null;
     e.currentTarget.setPointerCapture(e.pointerId);
     onChange(fromEvent(e));
   };
@@ -63,11 +71,17 @@ export function Pedal({
     onChange(0);
   };
   const key = (e: KeyboardEvent<HTMLDivElement>) => {
-    if (e.key === 'ArrowUp' || e.key === 'PageUp') onChange(Math.min(1, value + 0.1));
-    else if (e.key === 'ArrowDown' || e.key === 'PageDown') onChange(Math.max(0, value - 0.1));
-    else if (e.key === 'Home') onChange(0);
-    else if (e.key === 'End') onChange(1);
+    const base = keyTarget.current ?? value;
+    // Steps land on whole tens (35 % + ↑ = 40 %), as the slider's 10 % keyboard step suggests.
+    const step = (dir: 1 | -1) => Math.min(1, Math.max(0, (dir > 0 ? Math.floor(base * 10 + 1e-6) + 1 : Math.ceil(base * 10 - 1e-6) - 1) / 10));
+    let next: number;
+    if (e.key === 'ArrowUp' || e.key === 'PageUp') next = step(1);
+    else if (e.key === 'ArrowDown' || e.key === 'PageDown') next = step(-1);
+    else if (e.key === 'Home') next = 0;
+    else if (e.key === 'End') next = 1;
     else return;
+    keyTarget.current = next;
+    onChange(next);
     e.preventDefault();
   };
 

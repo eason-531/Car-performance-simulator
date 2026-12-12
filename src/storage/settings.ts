@@ -1,4 +1,7 @@
 import { defaultAccGap, sanitizeAccGap, type AccGapSettings } from '../assist/accGap';
+import { DEFAULT_TRAFFIC_SEED } from '../assist/liveDrive';
+import { normaliseSeed } from '../assist/rng';
+import { LIMIT_RANGE_KMH, TRAFFIC_MODES, defaultRoad, type RoadSettings, type TrafficMode } from '../assist/road';
 import { CATALOG, OWNER_IDS, canonicalId, findEntry, isPlayable } from '../data/catalog';
 import type { TimingBasis } from '../physics/metrics';
 import type { LaunchTechnique } from '../physics/runners';
@@ -12,6 +15,31 @@ export const SETTINGS_KEY = 'cps:v1:settings';
 
 /** Live Drive instrument cluster layouts (switched by swiping the cluster). */
 export const CLUSTER_LAYOUTS = 5;
+
+/** Drag race distances. */
+export type DragDistance = 'eighth' | 'quarter' | 'half' | 'km';
+export const DRAG_DISTANCES: readonly DragDistance[] = ['eighth', 'quarter', 'half', 'km'];
+
+/** Most cars on the dyno at once. */
+export const DYNO_MAX_CARS = 4;
+
+/** Live Drive traffic as last chosen: density or test, its seed, and the road preset with the traffic limit. */
+export interface LiveTrafficSettings {
+  mode: TrafficMode;
+  seed: number;
+  road: RoadSettings;
+}
+
+/** Dyno page choices. */
+export interface DynoSettings {
+  /** Cars on the dyno (at most DYNO_MAX_CARS). */
+  cars: string[];
+  /** Overlay the stock curves of tuned cars. */
+  showStock: boolean;
+  measure: 'crank' | 'wheel';
+  /** Table view instead of charts. */
+  table: boolean;
+}
 
 /** A car in a particular configuration: its current tune, or stock. */
 export interface CarChoice {
@@ -38,6 +66,16 @@ export interface AppSettings {
   accGap: AccGapSettings;
   /** Live Drive instrument cluster layout, 0 … CLUSTER_LAYOUTS − 1. */
   clusterLayout: number;
+  /** Live Drive traffic, seed and road, restored when Live Drive opens. */
+  liveTraffic: LiveTrafficSettings;
+  /** Drag race distance. */
+  dragDistance: DragDistance;
+  dyno: DynoSettings;
+  /**
+   * Powertrain sound wanted. Browsers only start audio from a tap or key press, so a saved `true` starts the
+   * sound on the first one after the app opens.
+   */
+  sound: boolean;
 }
 
 export function defaultSettings(): AppSettings {
@@ -56,6 +94,10 @@ export function defaultSettings(): AppSettings {
     timingBasis: 'brake-release',
     accGap: defaultAccGap(),
     clusterLayout: 0,
+    liveTraffic: { mode: 'off', seed: DEFAULT_TRAFFIC_SEED, road: defaultRoad() },
+    dragDistance: 'quarter',
+    dyno: { cars: [...OWNER_IDS], showStock: true, measure: 'crank', table: false },
+    sound: false,
   };
 }
 
@@ -64,6 +106,40 @@ function sanitizeChoice(raw: unknown): CarChoice | null {
   const r = raw as Record<string, unknown>;
   if (typeof r.vehicleId !== 'string' || !isPlayable(r.vehicleId)) return null;
   return { vehicleId: canonicalId(r.vehicleId), variant: r.variant === 'stock' ? 'stock' : 'current' };
+}
+
+export function sanitizeRoad(raw: unknown): RoadSettings {
+  if (!raw || typeof raw !== 'object') return defaultRoad();
+  const r = raw as Record<string, unknown>;
+  const road = defaultRoad(r.preset === 'autobahn' ? 'autobahn' : 'taiwan');
+  if (r.limitKmh === null) road.limitKmh = null;
+  else if (typeof r.limitKmh === 'number' && Number.isFinite(r.limitKmh)) road.limitKmh = Math.round(Math.min(LIMIT_RANGE_KMH[1], Math.max(LIMIT_RANGE_KMH[0], r.limitKmh)));
+  return road;
+}
+
+export function sanitizeLiveTraffic(raw: unknown): LiveTrafficSettings {
+  const d = defaultSettings().liveTraffic;
+  if (!raw || typeof raw !== 'object') return d;
+  const r = raw as Record<string, unknown>;
+  return {
+    mode: TRAFFIC_MODES.some((m) => m.value === r.mode) ? (r.mode as TrafficMode) : d.mode,
+    seed: typeof r.seed === 'number' && Number.isFinite(r.seed) ? normaliseSeed(r.seed) : d.seed,
+    road: sanitizeRoad(r.road),
+  };
+}
+
+export function sanitizeDyno(raw: unknown): DynoSettings {
+  const d = defaultSettings().dyno;
+  if (!raw || typeof raw !== 'object') return d;
+  const r = raw as Record<string, unknown>;
+  return {
+    cars: Array.isArray(r.cars)
+      ? [...new Set(r.cars.filter((id): id is string => typeof id === 'string' && isPlayable(id)).map(canonicalId))].slice(0, DYNO_MAX_CARS)
+      : d.cars,
+    showStock: typeof r.showStock === 'boolean' ? r.showStock : d.showStock,
+    measure: r.measure === 'wheel' ? 'wheel' : 'crank',
+    table: r.table === true,
+  };
 }
 
 export function sanitizeSettings(raw: unknown): AppSettings {
@@ -92,6 +168,10 @@ export function sanitizeSettings(raw: unknown): AppSettings {
     timingBasis: r.timingBasis === 'rollout-1ft' ? 'rollout-1ft' : 'brake-release',
     accGap: sanitizeAccGap(r.accGap),
     clusterLayout: Number.isInteger(r.clusterLayout) && (r.clusterLayout as number) >= 0 && (r.clusterLayout as number) < CLUSTER_LAYOUTS ? (r.clusterLayout as number) : d.clusterLayout,
+    liveTraffic: sanitizeLiveTraffic(r.liveTraffic),
+    dragDistance: DRAG_DISTANCES.includes(r.dragDistance as DragDistance) ? (r.dragDistance as DragDistance) : d.dragDistance,
+    dyno: sanitizeDyno(r.dyno),
+    sound: r.sound === true,
   };
 }
 
@@ -99,8 +179,19 @@ export function loadSettings(store: KeyValueStore): AppSettings {
   return sanitizeSettings(readJson(store, SETTINGS_KEY));
 }
 
+/**
+ * Top-level fields this version does not know (written by a newer version of the app, or an imported profile
+ * from one): kept as they are so that opening an older version never erases them.
+ */
+export function unknownSettingsFields(raw: unknown): Record<string, unknown> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const known = defaultSettings() as unknown as Record<string, unknown>;
+  return Object.fromEntries(Object.entries(raw as Record<string, unknown>).filter(([k]) => !(k in known)));
+}
+
+/** Save the settings, keeping any top-level fields a newer version stored (see `unknownSettingsFields`). */
 export function persistSettings(store: KeyValueStore, settings: AppSettings): boolean {
-  return store.set(SETTINGS_KEY, JSON.stringify(settings));
+  return store.set(SETTINGS_KEY, JSON.stringify({ ...unknownSettingsFields(readJson(store, SETTINGS_KEY)), ...settings }));
 }
 
 export { CATALOG };
