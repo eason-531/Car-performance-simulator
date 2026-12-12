@@ -6,77 +6,78 @@
 
 ```yaml
 schema: claude-change-log/v1
-branch: claude/charming-feynman-iq6guz (from origin/main 66cfe71 = PR #20 merge; log cleared per Rule 3)
+branch: claude/keen-goldberg-o3ruz0 (from origin/main b7a4467 = PR #21 merge; log cleared per Rule 3)
 pr_base: main
-pull_request: https://github.com/eason-531/Car-performance-simulator/pull/21 (draft; merge left to Eason)
-base_choice: latest audio = main 66cfe71 (PR #15 powertrain rebuild merged 2026-11-30; after it only 56b2eec touched src/audio: scenarios.ts recordDrive driveMode param + its test); open PRs at start: #19 only (dashboard, stacked, superseded by merged #20); no open audio PR; unmerged remote branches: claude/upbeat-volta-401qlz (docs only), none audio
-codex_md: untouched; content = PR #20 branch review (merged); its open items (physical iPad checks) outside this scope
-scope: owner request 2026-12-07: refine engine sound across rev range; batch = high-rpm howl (Lexus LFA, Lamborghini Huracan Performante) + low-rpm load resonance (Audi TT RS) ; regression = Lexus IS200t, Skoda Superb; related voices checked
-tested_sha: 2a01235 (code, tests, calibration, review tooling, clips/spectra/measurements); docs-only commit follows (this file)
-targets:
-  lfa: {id: 2012-lexus-lfa-us-coupe-rwd-6amt, engine: 1LR-GUE 72deg V10 NA, red: 9000, gearbox: single-clutch AMT}
-  huracan: {id: 2018-lamborghini-huracan-performante-lp-640-4-us-coupe-awd-7dct, engine: 5.2 V10 NA, red: 8500, limit: 8700, gearbox: DCT}
-  ttrs: {id: 2018-audi-tt-rs-coupe-us-coupe-awd-7dct, engine: 2.5 TFSI I5 turbo, red: 7000, gearbox: DCT}
-references (third-party, not committed; analysis helpers scripts/audio-review/reference/*.py, python3 -I, numpy/scipy/matplotlib + ffmpeg):
-  access: youtube blocked (bot check); wikimedia upload host 429 from this egress (commons search ok, downloads failed); used dailymotion (yt-dlp) + archive.org
-  lfa_diariomotor: {url: https://www.dailymotion.com/video/xyo7ry, mic: cabin, camera on driver door/window, place: airfield, load: 2 WOT runs through gears + lift, rpm: tracked half-order comb, shifts ~9150-9350, notes: mic limiter (flat envelope) -> spectral balance only, measured 7500-9300: leading orders 2(-2.2) 2.5(-7.2) 1.5(-9.1) 1(-10.0) 3(-10.3), order5 -15.4, floor -37.4; 6000-7500 floor -34.7; 4000-6000 floor -29.4 -> floor falls with rpm}
-  lfa_km77_interior: {url: https://www.dailymotion.com/video/x91u2t4, mic: cabin, use: tracker check vs speed display + gearing (rear tyre 305/30R20, ratios 3.231/2.188/1.609/1.233/0.970/0.795, final 4.302): tracked 6690/6730/7770 vs computed 6394/6536/7593 rpm @157/204/237 km/h (+2..5 %)}
-  lfa_km77_exterior: {url: https://www.dailymotion.com/video/x91u2nq, mic: fixed exterior, receding car, wet runway, use: listening cue only (distance, doppler)}
-  lfa_carwow: {url: https://archive.org/details/youtube-FboQ5yuQtGc, mic: cabin start-up then exterior ~2-3 m behind triple tips indoors (reverberant), load: none (stationary free revs), measured blip tops: order2.5 within ~3 dB of strongest, orders 1-3 -4..-12, floor -16..-29, notes: order attribution uncertain in fast blips -> cue}
-  huracan_sportauto: {url: https://www.dailymotion.com/video/x6dqw9f, mic: cabin camera, stock press car, timed lap, use: straight full-load 36-45 s, upshifts tracked ~8400-8700, measured 7500-8800: 2.5 lead, 5 -8.6, 1.5 -9.3, 7.5 -10.6, floor -28.0; 6500-7500 floor -26.3}
-  huracan_dealer: {url: https://archive.org/details/youtube-Z7CXQjz40_0, content: music 0-60 s then start-up/idle/short stationary blips exterior, use: cue only}
-  huracan_excluded: [commons FiExhaust clip (aftermarket), commons NewsTechCars stock clip (download 429), dailymotion x8qn2rl (video game)]
-  ttrs_lautomobile: {url: https://www.dailymotion.com/video/x5tb5iw, car: stock press TT RS 8S with optional RS sport exhaust (factory option), mic: fixed exterior behind car, content: idle+stationary revs 9-22 s, WOT drive-away from rest 23-33 s (~2600->5800 rpm 1st, receding, doppler <= ~8 %), measured 1/6-oct envelope re loudest band: idle 678Hz -14.8 / 170Hz -4.4; drive-away 678Hz 0.0 / 854Hz -5.7 / 170Hz -12.3, notes: camera mic weak bass -> within-clip contrast only; light-vs-heavy same gear not available in any stock recording found}
-  ttrs_flap_doc: [https://www.audi-mediacenter.com/en/the-audi-tt-rs-2924/engine-2938 (flap in left tailpipe: closed -> rear muffler, opens under higher load; standard and optional exhaust), https://www.audi.com/en/audi-tt-rs-coupe-and-tt-rs-roadster-the-sporty-vanguard-of-the-model-series-6673/engine-6677, https://www.edmunds.com/audi/tt-rs/2018/features-specs/?sub=coupe (sport exhaust $1,000 option US)]
-  ttrs_uncertain: whether roster 2018 US car has the optional sport exhaust (US sources disagree) -> listening cue
-  excluded_other: hagerty LFA drag race (music+narration), motortrend S209 (music), autotopnl hellcat (no isolated whine line; low-passed) -> considered for supercharger whine candidate, rejected for unclear reference
-diagnosis:
-  pitch_mapping: correct in base; firing order freq = rpm/60*cyl/2 from simulator engineRpm; harmonics on expected orders at all rpm; reference shift points consistent with gearing -> no rpm/shift/physics change
-  lfa_huracan_high_rpm: base full-load intake roar (bandpassed noise modulated by intake pulses) becomes continuous at high rpm and dominates: LFA 8500 rpm WOT: intake off -> rms -19.6 -> -27.6 dB, floor -28.4 -> -40.7; rasp minor; huracan 8000 rpm: intake +6 dB; base floor rises with rpm (LFA pull bands -32.5/-23.0/-21.4) = opposite of references; identical cylinders -> only firing-order multiples; bank order 2.5 cancels in mono (dual exhaust antiphase)
-  ttrs_low_rpm: base muffler opening gated smoothstep(fill)*clamp(rpm/red+0.25) -> heavy vs light at 1900-2800 rpm differ in level only; 550-850 Hz share heavy -24.7 vs light -26.2 (1.5 dB)
-  owner_turbo_cars: already tonal at high rpm (floor -47..-54 dB), not affected
-changes (commit 2a01235):
-  src/audio/dsp/types.ts: EngineVoicing.howl? {hz,q,db,fromRev,noiseCut,intake}, EngineVoicing.flap? {hz,q,db,openLoad,openDb}
-  src/audio/dsp/engine.ts:
-    howl: parallel bandpass L(hz) R(hz*1.03) gain (10^(db/20)-1)*howlAmt; howlAmt = onepole30ms(smoothstep(fromRev,1,rev)*smoothstep(0.25,0.9,fillEff)); tonal = 1-noiseCut*howlAmt multiplies rasp (both banks), intake roar, block mech noise; airbox pulse gain *(1+intake*howlAmt)
-    flap: load=max(fillEff,thrEff); open if load>openLoad, close if load<openLoad-0.15; flapPos onepole 80 ms; parallel bandpass L(hz) R(hz*1.04) gain (10^(db/20)-1)*flapPos; broadband *(1+(10^(openDb/20)-1)*flapPos); muffler corner opening = max(rpm/load opening, 0.7*flapPos) (per block); primed at voice start from initial fill/throttle
-    invariance: fields absent -> multiplications by exactly 1, no extra RNG draws, filters not created -> sample-identical output (verified)
-  src/audio/voicing.ts: CarNote.howl/flap/imbalance; firingSlots = layoutSlots (old body) + imbalance pattern weight*(1+0.12*imb*strength[k%16]), delayS += 0.22ms*imb*timing[k%16]; header note on tuned voices
-    lfa: imbalance 1.6, howl {hz 370, q 2, db 10, fromRev 0.45, noiseCut 0.85, intake 1}
-    huracan: imbalance 1.2, howl {hz 335, q 1.8, db 8, fromRev 0.45, noiseCut 0.7, intake 0.8}
-    ttrs: flap {hz 690, q 3, db 10, openLoad 0.55, openDb 0}
-    rs3: unchanged on purpose (same family + documented flap, no stock 8Y low-rpm reference)
-  src/audio/calibration.generated.ts (npm run generate:audio): ttrs -7.66 -> -10.46, lfa -14.49 -> -14.13, huracan -13.92 -> -13.75; others unchanged
-  src/audio/scenarios.ts: VoiceScenarioId idle|low-cruise|rollon-light|rollon-heavy|full-pull; fixedGearDrive(spec,gear,startRpm,maxS,pedal,stop,upshiftAt) manual-mode hold; ROLL_ON_GEAR 3, ROLL_ON_START 0.25*red (>=1.5*idle), ROLL_ON_END 0.62*red, pedals light 0.35 heavy 1.0; full-pull gear 2 from 0.3*red, manual upshift at 0.985*red, 1.4 s, lift 2.5 s; VOICE_SCENARIO_IDS
-  src/audio/__tests__/sound.test.ts (+5): howl LFA/Huracan at 0.94*red WOT floor < -33 and < untuned-5, max(2.5,5)=0, min > -6, order3.5 > -30 (measured lfa -45.9 vs untuned -25.5; huracan -40.4 vs -28.3); part throttle 0.9*red equals untuned within 1 LU (measured 0.00); ttrs 3rd 1900-2800 rpm 550-850 share heavy-closed > 5 (7.7), heavy-light > closed gap + 6 (9.1 vs 1.4), light/cruise/idle sample-identical to no-flap; only {lfa,huracan,ttrs} carry howl/flap, owner cars none
-  scripts/audio-review/voices.mjs + voices-harness.ts + voices.html (new): copies base src/audio (git show) to legacy-base/audio (imports repointed), renders both through app AudioWorklet voice + trim + bus (ambience, true-peak limiter) in OfflineAudioContext, Chromium; outputs docs/audio-review/rev-range/{clips/*.mp3 (-20 LUFS, 128k, 48 kHz), spectra/*.jpg (canvas, before/after + rpm/pedal trace), measurements.md}, scripts/audio-review/out/voices/voices.json; measures pre-limiter LUFS, TP, clicks/dropouts (app-check criteria), clipped samples, sample identity, order bands (full throttle), band shares
-  scripts/audio-review/app-check.mjs: --only rev-range (LFA, Huracan, TT RS in Live Drive: idle, 35 % pedal, W held 6 s, lift, Manual 4 downshifts then 35 % and 100 % roll-on same gear) -> app-check-rev-range.json
-  scripts/audio-review/reference/ (new, optional): spec_lib.py, track.py (Viterbi half-order comb rpm tracker + order levels/floor), compare.py, envelope.py, README with commands
-  eslint.config.js: ignore scripts/audio-review/{legacy,legacy-base,out}/**; scripts/audio-review/.gitignore += legacy-base/
-  docs: docs/audio-review/rev-range/README.md (references, diagnosis, windows, spectra, clips, regressions, listening checks), README.md "Rev range" bullet, docs/audio-review/README.md pointer note
-results (browser renders, Chromium 158.0.8127.88, final output, full-throttle frames, re strongest half order):
-  lfa_full_pull: floor 4050-5940 -32.5->-34.0, 5940-7470 -23.0->-31.6, 7470-9300 -21.4->-34.7; order2.5 -22.6->-13.8, -15.0->-4.9, -12.6->-1.1; other half orders 1-4 now -12..-29 (cabin ref 1-3 within ~10 dB -> richer low-order comb not matched = open)
-  huracan_full_pull: floor 3825-5610 -32.5->-32.9, 5610-7055 -23.7->-30.0, 7055-8800 -23.1->-32.9; order2.5 -23.0->-16.4, -17.1->-6.9, -13.0->-3.4
-  ttrs: rollon 3rd 1900-2800 rpm 550-850 share heavy -24.7->-17.1, light -26.2->-26.2; full pull order7.5 +8..+11 dB 4620-7300, floor +1.6..+3.3 dB
-  windows: lfa WOT from ~4000 rpm (0.45 red), strongest 6000-9000; huracan WOT from ~3800, strongest 5600-8700; ttrs load>=0.55 any rpm, measured low-rpm window 1900-2800 rpm 3rd; part load/idle/cruise/lift: lfa <=+0.6 LU, huracan idle/cruise/light <=0.3 LU lift-off 0.6 LU, ttrs character identical but -2.8 LU (trim)
-  levels_pre_limiter (LUFS before->after): lfa idle -37.0->-36.7, cruise -33.7->-33.3, light -30.7->-30.1, heavy -22.4->-21.9, pull -20.3->-20.2; huracan -36.7->-36.5, -34.4->-34.2, -30.9->-30.6, -22.2->-21.9, -20.4->-20.4; ttrs -33.2->-36.0, -31.6->-34.4, -27.9->-30.7, -19.9->-20.4, -21.1->-20.9
-  dynamics (sound.test idle/cruise/liftOff re -20 LUFS): ttrs -13.6/-9.8/-10.8 -> -16.4/-12.6/-13.6 (cruise now roster minimum; previous min -12.2), lfa -17.6/-8.9/-19.7 -> -17.0/-8.4/-19.2, huracan -17.2/-8.7/-13.8 -> -16.9/-8.3/-14.4
-  clips: 30 mp3 (3 targets x 5 scenarios x before/after), measured -20.4 LUFS each (mp3 encode), TP <= -4.6 dBFS after normalization
+pull_request: none (not requested)
+tested_sha: 7081ef2 (code, tests, docs, harness); this file follows in a docs-only commit
+codex_md: read; content = PR #21 (merged) branch review; both P3 findings executed here (see codex_findings); file left as is (Codex owns it, Rule 3)
+owner_requests (2026-12-12, in order):
+  1: gear ratio adjustments in tuning
+  2: remember settings (key bindings, gear ratio tunes, and so on)
+  3: spec a user profile for later updates
+  4: read Codex.md
+  5: drag race: cars past the finish line still make sound -> patch; add gradual braking sound and fade far away
+  6: dyno: reveal all data a dyno shows after the pull, graph especially, after the in-game pull
+  7: ACC settings synced across all cars and saved (custom 0.5 s -> 0.5 s on every visit)
+audit_before_change:
+  already_persisted: settings cps:v1:settings (active car, tunings, shiftMode, driveMode, launch, favorites, dragLanes, testCompare, timingBasis, accGap, clusterLayout), controls cps:v1:controls {version 1, slots}, results cps:v1:results
+  not_persisted: Live Drive traffic mode/seed/road (reset to off each mount), drag distance, dyno cars/showStock/measure/table, sound on/off
+  acc_gap: already global (AppSettings.accGap) + persisted; gaps found: typed custom number with no saved custom saved only via "Use custom gap" button (Enter/blur/steps on a fresh profile did not save; leaving the page lost it); Enter on an unselected custom saved without using it
+changes:
+  gearing:
+    src/tuning/gearing.ts (new): GearingTuning {ratios: (number|null)[] (empty = all stock), finalDrive: number|null (first output shaft; EV: primary motor reductions[0])}; kinds stepped (engine gearbox incl hybrids) | final-drive (cvt incl e-CVT) | reduction (electric); limits ratio 0.6-1.5x stock, final drive 0.7-1.4x, reduction 0.75-1.33x, 3 decimals, overall-ratio min step 1 % (stock min relative step over roster 7.7 %, Chiron); gearRatioBounds uses overall ratios (DCT Superb/Elantra N/Kona N have non-monotonic gear ratios, monotonic overall); withGearRatio/withFinalDrive clamp+round, stock value -> null; sanitizeGearing: clamp each, wrong length -> drop gears keep final drive, out of order -> drop gears, non-stepped -> no gears; describeGearing "Custom gears · Final drive 3.40" / "Reduction x"; speedAtRpmKmh
+    src/tuning/tuning.ts: TuningConfig.gearing (required; defaultTuning stockGearing), isStock, describeTuning, sanitizeTuning(r.gearing)
+    src/tuning/buildSimVehicle.ts: tunedGearRatios x tunedFinalDrives (every shaft x scale) -> overallRatios, wotUpshiftRpm recomputed (computeWotUpshiftRpms on tuned ratios; CVT step rpm unchanged); electric motors reductions x scale, upshiftMs / scale (two-speed changes at same motor speed); EV display transmission scales via finalDrive; hybrid axle motors unchanged; drivenWheelRadiusM extracted (same formula)
+    src/components/GearingPanel.tsx (new) in TuningView after Tires: RatioControl (range step 0.001, -/+ 0.01, reset), final-drive presets -10/-5/0/+5/+10 %, per gear overall ratio, km/h at revLimit on current tyres vs stock, full-throttle upshift rpm; CVT last/first step speeds; EV speed at motor limit; Reset gearing
+  remembered_settings (src/storage/settings.ts AppSettings += liveTraffic {mode, seed, road}, dragDistance, dyno {cars<=4, showStock, measure, table}, sound; sanitizers sanitizeRoad/sanitizeLiveTraffic/sanitizeDyno):
+    DriveView passes saved traffic as useDriveSimulation initialTraffic (first session only; car changes keep the running one) and persists s.traffic mode/seed/road on change (includes Auto Drive's off->sparse)
+    DragRaceView distance, DynoView cars/showStock/measure/table from settings
+    PowertrainAudio: toggle() saves the choice; saved true -> one-shot capture listener (click/touchend/keydown) starts sound on the first gesture not on the sound button (browser autoplay rule); failures do not change the saved choice
+    AccView: commit() always saves a valid number (blur/Enter/steps/button), Enter = commit(true) (save + use), steps save even before a custom existed
+  user_profile:
+    src/storage/profile.ts (new): PROFILE_VERSION 1, meta key cps:profile {version, createdAt}; openProfile runs PROFILE_MIGRATIONS (to > stored; 0 = pre-profile) over {settings, controls, results} raw data once, newer stored version -> untouched (newer: true); buildProfileFile {app 'car-performance-simulator', kind 'profile', version, exportedAt, settings (+unknown top-level), controls {version, slots}, results?}; parseProfileFile (5 MB cap, JSON, app check, results-export files accepted as kind results, migrations from file version, newer file -> known parts + extraSettings); mergeResults by id newest first cap 100
+    settings.ts: unknownSettingsFields + persistSettings keeps unknown top-level fields (older build never erases newer settings)
+    bindings.ts: parseBindings(raw) (loadBindings uses it), bindingsRecord, changedBindings, CONTROLS_VERSION
+    AppState: profile meta (openProfile before loading), exportProfile, importProfile (writes settings with extras, controls, merged results; dispatch load)
+    src/components/ProfilePanel.tsx (new) as Controls tab "Profile" (#/controls/profile opens it): summary of every remembered area, storage warning when not persistent, export (results optional), restore with confirmation (alertdialog), messages
+    docs/user-profile.md (new): what is remembered, layout, versioning, backup format, rules for later updates, migration log
+  drag_run_out:
+    runners.ts: AccelerationRunOptions.runOutS; after completion lift at 0.2 s, brake from 0.8 s ramped over 1.5 s to 0.3 (MAX_BRAKE_G-scaled ~0.33 g), stop at speed < 0.05 m/s; pedals recorded (TraceSample.throttle/brake; sampleAt interpolates them); metrics end at the line; runDragRace target = distance (was +40 m), DRAG_RUN_OUT_S 40
+    src/audio/spatial.ts (new): distanceGainDb (0 within 15 m, -20log10(d/15), floor -42), airCutoffHz (16 kHz -> 1.8 kHz at 600 m, log), tyreRoarLevel (-18 dB at 200 km/h re full-throttle engine, amplitude ~ v^2, cap x2), brakeHissLevel (-22 dB at brake 0.3 and 150 km/h)
+    voice.ts: PowertrainVoice option spatial: engine(trim) + roar + hiss -> lowpass(Q 0.5 dB) -> distance gain -> output(fade, 1); noise loops (2 s stereo, one-pole band-limited, RMS normalised: roar 0.077, hiss 0.048 ~ -20 LUFS) cached per context and made before the synth node (keeps two voices created together in one render quantum: first build without cache showed a same-car dead heat 3-4 dB down from phase offset); per-voice loop offsets from seed+pan; direct AudioParam writes per frame
+    frames.ts SoundFrame += distanceM, speedKmh, brake, fadeDb; PowertrainSound prop spatial
+    src/audio/dragSound.ts (new): dragSoundFrames(traces, distance, t, duration, launch): listener = min(finish, leader position); trace pedals after the line else launchThrottle; end fade -36 dB over last 1 s; DRAG_PLAYBACK_TAIL_S 2.2 (was 1.2)
+  dyno:
+    src/lib/dynoReport.ts (new): peaks from the sheet's own fields (match peak cards; plateau position decided by computeDyno), chartAxis rpm|speed (mixed EV on motor rpm), power band >= 90 %, torque plateau >= 95 %, band mean, other-measure peak + drivetrain loss, peak boost (null NA/EV), sweep range
+    LineChart: peaks (dot, guide, label, overlap nudge, fade-in keyed by peaksKey), sweep cursor with heads at revealX
+    DynoView: during pull cards show live reading at sweep (Pulling · x rpm), button "Pulling…", no peaks/sheet; after (and before any pull) peak markers on power/torque/boost and DynoSheetPanel table (peak power PS+kW @, peak torque @, other-measure peak + loss, band, band mean, plateau, boost, PS/t + kg, sweep), "Dyno sheet · pull complete" after a pull
+  pedal: Pedal.tsx arrow keys step from keyTarget (last key-commanded value, cleared by pointer down/blur/hidden), landing on whole tens
+codex_findings:
+  live_drive_audio_harness_mislabels_light_pedal: fixed in product (Pedal keyTarget) and harness (app-check.mjs): holdPedal(35) pointer at computed height + wait applied 35 +-1; Manual 3rd via toGear, brakeTo(0.25*red) before each roll-on, full marked after applied reads 100; marks at every release so measured windows hold one input; sampler 50 ms (applied pedal/brake aria-valuenow, .readout__gear, Engine speed meter) -> per phase driven {throttlePct, brakePct, gears, rpm}; rmsLeft/RightDb added; --only drag, --dist
+  rev_range_reproduction_drops_historical_baseline_after_merge: voices.mjs warns without --base, labels after = HEAD short (+ "with uncommitted changes" for src or scripts/audio-review), default --docs = out/voices/docs (scratch); rev-range README pinned commands (worktree at 2a01235, --base 66cfe71, scratch --docs, diff tail -n +5); measurements.md header label clarified (after = working tree at 2a01235; tables untouched)
+evidence (headless Chromium 158.0.8127.88, no human listening):
+  rev_range_reproduction: worktree 2a01235, its voices.mjs --base 66cfe71 --docs scratch -> all tables identical to committed measurements.md (diff tail -n +5 empty), exit 0
+  rev_range_in_app (docs/audio-review/rev-range/app-check-rev-range.md): 3 cars, page errors 0, clicks 0, dropouts 0 every phase, worklet voices 2, main-thread 0; light windows pedal 35-35 %, full 100-100 %, gear 3 only; start rpm light/full lfa 2036/1986, huracan 1803/1828, ttrs 1538/1524; contrast full-light +8.1 / +8.6 / +9.7 LU (first report +14.8 / +15.4 / +12.2 with unverified ~20 % pedal)
+  drag (docs/audio-review/drag-run-out/README.md): before = main b7a4467 built in worktree (--dist), after = this branch; dead heat Lexus vs Lexus: race -17.1 vs -17.1 LUFS (half-second RMS within 0.2 dB), past line -16.9 (before, until cut) vs -28.8 LUFS incl fade, -11 dB within 0.5 s; uneven Lexus (L) vs Chiron SS (R): Chiron after its finish R before -23..-24 dB held 6 s, after -32.8 -> -44.6 -> -46.7; trailing Lexus L ~-29 dB vs -22 before (distance); clicks/dropouts 0, page errors 0 both builds
+  ui_shots (scratch, not committed): Tuning gearing panel (Lexus stepped, Taycan reduction, Civic CVT), Controls Profile tab, Dyno during/after pull at 1180x820; page errors 0
 verification:
-  npm_run_check: PASS on 2a01235 (Node 22.23.5): typecheck, lint, vitest 57 files passed + 2 skipped / 1707 tests passed + 2 skipped (+5 vs 1702), vite build (pre-existing chunk-size warning)
-  git_diff_check: clean (66cfe71..2a01235 and working tree)
-  identity_offline: all 86 voices (incl ioniq #virtual) base vs 2a01235, 6 s timeline idle/part/WOT sweep into fuel cut/upshift/lift/light downshift: 83 identical (max |d| 0), changed = lfa, huracan, ttrs only
-  identity_browser: is200t + superb x 5 scenarios, rs3/carrera-gt/911-gt3/s2000 x (heavy roll-on, pull), mclaren-f1 pull: max sample difference 0
-  artefacts_browser (34 cases): dropouts 0, clipped 0, max TP -6.6 dBTP; clicks 0 for targets/owner/rs3/carrera/f1; 911 GT3 405-461 and S2000 540-1292 detector hits identical before/after (pre-existing sharp pulses, unchanged)
-  in_app (dist from npm run check on 2a01235, app-check --only rev-range, Chromium headless, worklet voices 2, main-thread nodes 0): lfa/huracan/ttrs all phases clicks 0 dropouts 0, page errors 0, max TP -7.6 dBTP; manual same-gear full vs light roll-on +14.8 (lfa) +15.4 (huracan) +12.2 (ttrs) LU (first run on pre-comment tree: also 0 clicks/dropouts/errors, TP <= -7.5)
-  reproducibility: re-running voices.mjs on 2a01235 regenerates committed clips/spectra/measurements byte-identical (git status clean)
-unavailable_or_pending:
-  - human listening: none possible (no headphones/speakers/device); all evidence measured; listening sequence in docs/audio-review/rev-range/README.md#listening-checks-still-needed (blocks: perceptual sign-off of howl/flap character; needs: Eason listening ~10 min)
-  - native iPad Safari playback: not run (no device)
-  - stock light-vs-heavy same-gear reference recordings: none found for TT RS (contrast in reference = idle/stationary vs full-load drive-away); RS 3 8Y low-rpm reference: none -> RS 3 left unchanged
-  - commons stock Huracan Performante (NewsTechCars) and Audi RS3/TT RS clips: download blocked (HTTP 429 from upload.wikimedia.org)
-  - LFA cabin low-order comb (orders 1-3 within ~10 dB) not reproduced; possible follow-up after listening
+  npm_run_check: PASS on 7081ef2 tree (Node 22.23.5): typecheck, lint, vitest 64 files passed + 2 skipped / 1755 tests passed + 2 skipped (main 1720 + 35), vite build (pre-existing chunk-size warning)
+  git_diff_check: clean
+  new_tests: tuning/__tests__/gearing.test.ts (model, stock identity all cars, bounds, order across shafts, sanitize, physics: Superb 0-100 shorter fd faster, Type R vmax lower, Taycan reductions/upshift, CVT/hybrid), storage/__tests__/profile.test.ts (round trip every remembered area, legacy defaults, sanitize, unknown fields kept, migrations once/in order, newer untouched, backup round trip, results export, newer file, damaged file, merge, keys pinned), lib/__tests__/dynoReport.test.ts, audio/__tests__/dragSound.test.ts, runners run-out tests, __tests__/Pedal.test.tsx, Dyno.ui, Profile.ui, Acc.ui (+2: 0.5 s Enter saved and same on 3 cars after reload; fresh-profile step remembered), App.smoke gearing persists across reload
+  behaviour_changes_to_existing_tests: Acc.ui fresh-profile test now expects the number saved on blur (shown normalised "0.0" for "0") before the click
+decisions_and_assumptions:
+  - gear ratios stored absolute (spec-sheet values), null = car's own, so data corrections reach untouched gears
+  - DCT final drive: one control = first shaft, all shafts scaled together; CVT steps not tunable (shift program); EV: single reduction scale for every motor
+  - profile kept in the existing keys (cps:v1:*) plus a version record instead of one combined key: no data move needed, older builds keep working
+  - profile UI as a Controls tab (a tenth nav item would overflow the nav column on a 768 px landscape iPad)
+  - N e-Shift not remembered (explicit, off by default by design); catalog filters not remembered
+  - drag listener = chase camera (leader, stopped at the finish); trailing cars quieter during the race as a consequence
+  - dyno printout also shown before any pull (idle = complete data), hidden during the pull, revealed with a fade after
+open_items:
+  - human listening (no device): drag run-out levels (tyre roar -18 dB at 200 km/h, brake hiss -22 dB), trailing-car attenuation in very uneven races; rev-range sign-off from PR #21 still open
+  - native iPad Safari: sound auto-start on first gesture after a saved "on" (touchend/click) not verified on a device
+  - same-car dead heat: two identical voices sum coherently only if created in one render quantum (pre-existing behaviour; noise cache keeps creation back to back)
 owner_decisions_open:
-  - TT RS closed-flap phases 2.8 LU quieter in app (level-match consequence); keep, or ask for a softer flap (lower db) to narrow it
-  - merge of draft PR left to Eason
+  - whether trailing cars should fade with distance during the race (currently yes, chase-camera model)
+  - PR creation and merge (not requested)
 ```
