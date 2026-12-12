@@ -10,6 +10,7 @@ import {
   gearingKind,
   isStockGearing,
   speedAtRpmKmh,
+  stockBlockedBy,
   stockFinalDrive,
   stockGearing,
   tunedFinalDrives,
@@ -99,6 +100,11 @@ export function GearingPanel({ spec, tuning, tunedVehicle, onChange }: {
             const kmh = speedAtRpmKmh(rpm, overall, radius);
             const stockKmh = speedAtRpmKmh(rpm, t.gearRatios[i] * stockFinals[i], stockRadius);
             const up = i < ratios.length - 1 ? tunedVehicle.transmission.wotUpshiftRpm[i] : null;
+            const blocked = stockBlockedBy(spec, g, i);
+            const blockedText =
+              blocked === null
+                ? undefined
+                : `Stock ${t.gearRatios[i].toFixed(3)} would ${blocked > i ? 'fall below' : 'rise above'} ${ordinalGear(blocked + 1)} gear (${ratios[blocked].toFixed(3)}): change ${ordinalGear(blocked + 1)} first, or reset all gearing.`;
             return (
               <RatioControl
                 key={i}
@@ -108,10 +114,12 @@ export function GearingPanel({ spec, tuning, tunedVehicle, onChange }: {
                 min={b.min}
                 max={b.max}
                 onChange={(v) => onChange(withGearRatio(spec, g, i, v))}
+                resetBlocked={blockedText}
                 hint={
                   <>
                     Overall {overall.toFixed(2)} · {fmt(kmh)} km/h{Math.round(kmh) !== Math.round(stockKmh) ? ` (stock ${fmt(stockKmh)})` : ''}
                     {up !== null && up !== undefined ? ` · full-throttle upshift ${fmt(Math.round(up / 10) * 10)} rpm` : ''}
+                    {blockedText && Math.abs(r - t.gearRatios[i]) >= 0.0005 ? <span className="ratio__blocked"> · {blockedText}</span> : null}
                   </>
                 }
               />
@@ -147,7 +155,7 @@ function speedText(finals: readonly number[], ratios: readonly number[], radius:
 }
 
 /** A ratio slider with fine − / + steps and a way back to stock. */
-function RatioControl({ label, value, stock, min, max, onChange, hint, extra }: {
+function RatioControl({ label, value, stock, min, max, onChange, hint, extra, resetBlocked }: {
   label: string;
   value: number;
   stock: number;
@@ -156,6 +164,8 @@ function RatioControl({ label, value, stock, min, max, onChange, hint, extra }: 
   onChange: (v: number | null) => void;
   hint?: React.ReactNode;
   extra?: string;
+  /** Why the stock value cannot be restored right now (a neighbour is in the way); the reset is then disabled. */
+  resetBlocked?: string;
 }) {
   const id = useId();
   const modified = Math.abs(value - stock) >= 0.0005;
@@ -176,7 +186,14 @@ function RatioControl({ label, value, stock, min, max, onChange, hint, extra }: 
             +
           </button>
           {modified && (
-            <button type="button" className="slider__reset" onClick={() => onChange(null)} aria-label={`Reset ${label} to stock`}>
+            <button
+              type="button"
+              className="slider__reset"
+              onClick={() => onChange(null)}
+              disabled={!!resetBlocked}
+              title={resetBlocked ?? 'Back to stock'}
+              aria-label={resetBlocked ? `Reset ${label} to stock (unavailable: ${resetBlocked})` : `Reset ${label} to stock`}
+            >
               <Icon name="reset" size={16} />
             </button>
           )}

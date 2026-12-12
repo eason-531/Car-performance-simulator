@@ -679,6 +679,15 @@ small {
   color: var(--text-muted);
 }
 
+.ratio__blocked {
+  color: var(--warning);
+}
+
+.slider__reset:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
 .gearing__gears {
   margin-top: 8px;
   border-top: 1px solid var(--border);

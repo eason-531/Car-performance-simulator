@@ -96,24 +96,46 @@ export function tunedFinalDrives(spec: VehicleSpec, g: GearingTuning | undefined
  * always lies inside, so the controls can never order the gears wrongly.
  */
 export function gearRatioBounds(spec: VehicleSpec, g: GearingTuning, index: number): { min: number; max: number } {
+  const { min, max } = orderedBounds(spec, tunedGearRatios(spec, g), index);
+  const cur = tunedGearRatios(spec, g)[index];
+  return { min: Math.min(min, cur), max: Math.max(max, cur) };
+}
+
+/** A gear's range from its own share of stock and its neighbours as they are, rounded inwards. */
+function orderedBounds(spec: VehicleSpec, ratios: readonly number[], index: number): { min: number; max: number } {
   const stock = spec.transmission.gearRatios;
   const fd = spec.transmission.finalDrive;
-  const ratios = tunedGearRatios(spec, g);
   const step = 1 + GEARING_LIMITS.minOverallStep;
   let min = stock[index] * GEARING_LIMITS.ratioScale.min;
   let max = stock[index] * GEARING_LIMITS.ratioScale.max;
   if (index + 1 < ratios.length) min = Math.max(min, (ratios[index + 1] * fd[index + 1] * step) / fd[index]);
   if (index > 0) max = Math.min(max, (ratios[index - 1] * fd[index - 1]) / step / fd[index]);
-  const cur = ratios[index];
-  return { min: Math.min(ceilRatio(min), cur), max: Math.max(floorRatio(max), cur) };
+  return { min: ceilRatio(min), max: floorRatio(max) };
+}
+
+/**
+ * Whether a gear can go back to its stock ratio with its neighbours as they are; if not, the neighbour (index) that
+ * stands in the way. Resetting it is then a no-op until that neighbour changes (Codex P2
+ * individual_gear_reset_can_invert_ratios_and_erase_tune).
+ */
+export function stockBlockedBy(spec: VehicleSpec, g: GearingTuning, index: number): number | null {
+  const stock = spec.transmission.gearRatios[index];
+  const ratios = tunedGearRatios(spec, g);
+  const { min, max } = orderedBounds(spec, ratios, index);
+  if (stock < min - 1e-9) return index + 1;
+  if (stock > max + 1e-9) return index - 1;
+  return null;
 }
 
 /** A copy with one gear's ratio set (`null` or the stock value restores stock). Out-of-range values are clamped. */
 export function withGearRatio(spec: VehicleSpec, g: GearingTuning, index: number, value: number | null): GearingTuning {
   const stock = spec.transmission.gearRatios;
   const ratios: (number | null)[] = g.ratios.length === stock.length ? [...g.ratios] : stock.map(() => null);
-  if (value === null) ratios[index] = null;
-  else {
+  if (value === null) {
+    // Back to stock only if that keeps the gears in order (otherwise nothing changes).
+    if (stockBlockedBy(spec, g, index) !== null) return g;
+    ratios[index] = null;
+  } else {
     const { min, max } = gearRatioBounds(spec, g, index);
     const v = roundRatio(Math.min(max, Math.max(min, value)));
     ratios[index] = sameRatio(v, stock[index]) ? null : v;
@@ -134,9 +156,41 @@ export function isStockGearing(g: GearingTuning | undefined): boolean {
 }
 
 /**
- * Validate untrusted gearing (saved settings, an imported profile). Every value is clamped to its own range; a
- * gear list of the wrong length (the car's data changed) or one that would put the gears out of order is
- * dropped as a whole, keeping the final drive.
+ * Put a gear list in order, keeping every ratio the user set: a stock gear (null) that would cross a set neighbour
+ * is moved just far enough (and stored as a number), within its own range. Null when the set ratios themselves are
+ * out of order or a stock gear cannot fit.
+ */
+function fitAroundUserRatios(spec: VehicleSpec, ratios: (number | null)[]): (number | null)[] | null {
+  const stock = spec.transmission.gearRatios;
+  const fd = spec.transmission.finalDrive;
+  const step = 1 + GEARING_LIMITS.minOverallStep;
+  const out = [...ratios];
+  const eff = (i: number) => (out[i] ?? stock[i]) * fd[i];
+  for (let pass = 0; pass < stock.length * stock.length; pass++) {
+    let changed = false;
+    for (let i = 1; i < stock.length; i++) {
+      if (eff(i - 1) >= eff(i) * step - 1e-9) continue;
+      if (ratios[i] === null) {
+        const v = floorRatio(eff(i - 1) / step / fd[i]);
+        if (v < stock[i] * GEARING_LIMITS.ratioScale.min) return null;
+        out[i] = v;
+      } else if (ratios[i - 1] === null) {
+        const v = ceilRatio((eff(i) * step) / fd[i - 1]);
+        if (v > stock[i - 1] * GEARING_LIMITS.ratioScale.max) return null;
+        out[i - 1] = v;
+      } else return null;
+      changed = true;
+    }
+    if (!changed) return out;
+  }
+  return null;
+}
+
+/**
+ * Validate untrusted gearing (saved settings, an imported profile). Every value is clamped to its own range. A stock
+ * gear that would cross a set neighbour (e.g. after a car's data was corrected) is moved just far enough, keeping
+ * the user's ratios. A gear list of the wrong length (the car's data changed) or set ratios that are themselves out
+ * of order are dropped as a whole, keeping the final drive.
  */
 export function sanitizeGearing(spec: VehicleSpec, raw: unknown): GearingTuning {
   const out = stockGearing();
@@ -151,10 +205,8 @@ export function sanitizeGearing(spec: VehicleSpec, raw: unknown): GearingTuning 
     const c = roundRatio(Math.min(s * GEARING_LIMITS.ratioScale.max, Math.max(s * GEARING_LIMITS.ratioScale.min, v)));
     return sameRatio(c, s) ? null : c;
   });
-  const fd = spec.transmission.finalDrive;
-  const eff = stock.map((s, i) => (ratios[i] ?? s) * fd[i]);
-  const ordered = eff.every((o, i) => i === 0 || eff[i - 1] >= o * (1 + GEARING_LIMITS.minOverallStep) - 1e-9);
-  if (ordered && ratios.some((x) => x !== null)) out.ratios = ratios;
+  const fitted = fitAroundUserRatios(spec, ratios);
+  if (fitted && fitted.some((x) => x !== null)) out.ratios = fitted;
   return out;
 }
 

@@ -253,7 +253,8 @@ function helpers(page) {
         driven: driven(r.samples, from, to),
       };
     });
-    return { file: file.slice(root.length + 1), seconds: +r.seconds.toFixed(2), worklets: r.worklets, mainThreadNodes: r.scriptNodes, phases };
+    // `_samples` and `_file` stay out of the written report (see the end of the run).
+    return { file: file.slice(root.length + 1), seconds: +r.seconds.toFixed(2), worklets: r.worklets, mainThreadNodes: r.scriptNodes, phases, _samples: r.samples, _file: file };
   };
   const nav = (label) => page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: label, exact: true })
     .or(page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: label, exact: true })).first().click();
@@ -316,6 +317,42 @@ function helpers(page) {
   return { sleep, start, mark, stop, nav, sound, pickCar, pedal, setPedal, holdPedal, rpmNow, gearNow, toGear, brakeTo, mode, loadCar };
 }
 
+/**
+ * Light vs full-throttle roll-on over the same engine-speed range (Codex P3 full_vs_light_audio_delta_uses_different_
+ * rpm_ranges): the overlap of the two windows' rpm ranges, and in each window the time from the first sample at or
+ * above its low end to the last at or below its high end. Rejected (no loudness) when the overlap is under 300 rpm,
+ * a segment is shorter than 0.5 s (BS.1770 gating needs 400 ms; ffmeasure would otherwise read past the window), or
+ * the input in a segment is not the stated one (pedal ±1 %, one gear). Times come from the 20 Hz sampler (±50 ms).
+ */
+function matchedRollOns(run, lightLabel, fullLabel) {
+  const phaseOf = (re) => run.phases.find((p) => re.test(p.label));
+  const light = phaseOf(lightLabel);
+  const full = phaseOf(fullLabel);
+  if (!light || !full) return { valid: false, reason: 'roll-on phases not found' };
+  const inPhase = (p) => run._samples.filter((x) => x.t >= p.from && x.t < p.to && Number.isFinite(x.rpm));
+  const ls = inPhase(light);
+  const fs = inPhase(full);
+  const lo = Math.max(Math.min(...ls.map((x) => x.rpm)), Math.min(...fs.map((x) => x.rpm)));
+  const hi = Math.min(Math.max(...ls.map((x) => x.rpm)), Math.max(...fs.map((x) => x.rpm)));
+  const base = { rpmRange: [Math.round(lo), Math.round(hi)] };
+  if (!(hi - lo >= 300)) return { ...base, valid: false, reason: `rpm overlap ${Math.round(hi - lo)} rpm (< 300)` };
+  const segment = (samples, pedal) => {
+    const a = samples.find((x) => x.rpm >= lo);
+    const b = [...samples].reverse().find((x) => x.rpm <= hi);
+    if (!a || !b || b.t - a.t < 0.5) return { error: `segment ${a && b ? (b.t - a.t).toFixed(2) : '—'} s (< 0.5 s)` };
+    const w = samples.filter((x) => x.t >= a.t && x.t <= b.t);
+    const pedals = w.map((x) => x.throttle);
+    const gears = [...new Set(w.map((x) => x.gear))];
+    if (pedals.some((v) => Math.abs(v - pedal) > 1) || gears.length !== 1) return { error: `input not steady (pedal ${Math.min(...pedals)}–${Math.max(...pedals)} %, gears ${gears.join(',')})` };
+    const m = ffmeasure(run._file, a.t, b.t);
+    return { from: +a.t.toFixed(2), to: +b.t.toFixed(2), seconds: +(b.t - a.t).toFixed(2), lufs: m.lufs, truePeakDb: m.truePeakDb, pedalPct: pedal, gear: gears[0], rpm: [Math.round(a.rpm), Math.round(b.rpm)] };
+  };
+  const l = segment(ls, 35);
+  const f = segment(fs, 100);
+  if (l.error || f.error) return { ...base, valid: false, reason: `light: ${l.error ?? 'ok'}; full: ${f.error ?? 'ok'}`, light: l, full: f };
+  return { ...base, valid: true, light: l, full: f, contrastLu: +(f.lufs - l.lufs).toFixed(1) };
+}
+
 const report = { build: 'vite preview (production build)', chromium: browser.version(), listening: 'automated capture only (headless Chromium); no human listening in this run', runs: {} };
 const errorsAll = [];
 /** `--only fallback` re-runs just the AudioWorklet-failure check (written to app-check-fallback.json). */
@@ -372,7 +409,9 @@ try {
       await h.mode('Auto');
       await h.mark('end');
       await h.sleep(200);
-      report.runs[`drive-${label}`] = await h.stop(`rev-range-${label}`);
+      const run = await h.stop(`rev-range-${label}`);
+      run.matchedRollOn = matchedRollOns(run, /^Manual 3rd: \d+ % roll-on/, /^Manual 3rd: full-throttle roll-on/);
+      report.runs[`drive-${label}`] = run;
     }
     errorsAll.push(...errors);
   }
@@ -662,6 +701,10 @@ try {
   }
 } finally {
   report.pageErrors = errorsAll;
+  for (const run of Object.values(report.runs)) {
+    delete run._samples;
+    delete run._file;
+  }
   writeFileSync(join(out, onlyFallback ? 'app-check-fallback.json' : onlyRevRange ? 'app-check-rev-range.json' : onlyDrag ? 'app-check-drag.json' : onlyNeutral ? 'app-check-neutral.json' : 'app-check.json'), JSON.stringify(report, null, 1));
   const range = (x) => (x ? `${x.min}–${x.max}` : '—');
   for (const [name, run] of Object.entries(report.runs)) {
@@ -670,6 +713,8 @@ try {
       console.log(`  ${p.label.padEnd(60)} ${String(p.lufs).padStart(6)} LUFS  L ${p.rmsLeftDb} R ${p.rmsRightDb} dB  TP ${String(p.truePeakDb).padStart(6)}  clicks ${p.clicks}  dropouts ${p.dropouts}`);
       console.log(`  ${''.padEnd(60)} driven: pedal ${range(p.driven.throttlePct)} % brake ${range(p.driven.brakePct)} % gear ${p.driven.gears.join(',') || '—'} rpm ${range(p.driven.rpm)}`);
     }
+    const m = run.matchedRollOn;
+    if (m) console.log(m.valid ? `  matched ${m.rpmRange.join('–')} rpm: 35 % ${m.light.lufs} LUFS (${m.light.seconds} s), full ${m.full.lufs} LUFS (${m.full.seconds} s), contrast ${m.contrastLu} LU` : `  matched roll-on rejected: ${m.reason}`);
   }
   console.log('page errors:', errorsAll);
   await browser.close();

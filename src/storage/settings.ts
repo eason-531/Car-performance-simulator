@@ -8,7 +8,7 @@ import type { LaunchTechnique } from '../physics/runners';
 import type { ShiftMode } from '../physics/types';
 import { DRIVE_MODES, type DriveMode } from '../physics/gearbox';
 import { findVehicle } from '../data/vehicles';
-import { sanitizeTuning, type TuningConfig } from '../tuning/tuning';
+import { defaultTuning, sanitizeTuning, type TuningConfig } from '../tuning/tuning';
 import { readJson, type KeyValueStore } from './kv';
 
 export const SETTINGS_KEY = 'cps:v1:settings';
@@ -189,9 +189,47 @@ export function unknownSettingsFields(raw: unknown): Record<string, unknown> {
   return Object.fromEntries(Object.entries(raw as Record<string, unknown>).filter(([k]) => !(k in known)));
 }
 
-/** Save the settings, keeping any top-level fields a newer version stored (see `unknownSettingsFields`). */
+/**
+ * Tunes as saved, plus what this version cannot read in the stored ones: tunes of cars it does not know (a newer
+ * version's cars) as they are, and fields it does not know inside the tunes it saves. A tune this version removed
+ * (reset to stock) takes its unknown fields with it.
+ */
+export function mergeUnknownTunings(raw: unknown, tunings: Record<string, TuningConfig>): Record<string, unknown> {
+  const out: Record<string, unknown> = { ...tunings };
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+  const known = new Set(Object.keys(defaultTuningShape()));
+  for (const [rawId, t] of Object.entries(raw as Record<string, unknown>)) {
+    if (!findVehicle(canonicalId(rawId))) {
+      if (!(rawId in out)) out[rawId] = t;
+      continue;
+    }
+    const id = canonicalId(rawId);
+    if (!(id in tunings) || !t || typeof t !== 'object' || Array.isArray(t)) continue;
+    const extra = Object.fromEntries(Object.entries(t as Record<string, unknown>).filter(([k]) => !known.has(k)));
+    if (Object.keys(extra).length) out[id] = { ...extra, ...tunings[id] };
+  }
+  return out;
+}
+
+/** Every field a tune can have (for telling unknown ones apart). */
+function defaultTuningShape(): Record<string, unknown> {
+  const anyCar = findVehicle(OWNER_IDS[0])!;
+  return { ...defaultTuning(anyCar), electricBoostArmed: false };
+}
+
+/**
+ * Save the settings, keeping what a newer version stored that this one cannot read: unknown top-level fields
+ * (`unknownSettingsFields`), tunes of unknown cars and unknown fields inside tunes (`mergeUnknownTunings`), and
+ * favourites this version's catalog does not have.
+ */
 export function persistSettings(store: KeyValueStore, settings: AppSettings): boolean {
-  return store.set(SETTINGS_KEY, JSON.stringify({ ...unknownSettingsFields(readJson(store, SETTINGS_KEY)), ...settings }));
+  const raw = readJson(store, SETTINGS_KEY);
+  const r = raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
+  const unknownFavorites = Array.isArray(r.favorites) ? r.favorites.filter((id) => typeof id === 'string' && !findEntry(id) && !settings.favorites.includes(id)) : [];
+  return store.set(
+    SETTINGS_KEY,
+    JSON.stringify({ ...unknownSettingsFields(raw), ...settings, tunings: mergeUnknownTunings(r.tunings, settings.tunings), favorites: [...settings.favorites, ...unknownFavorites] }),
+  );
 }
 
 export { CATALOG };

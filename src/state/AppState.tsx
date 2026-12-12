@@ -1,6 +1,6 @@
 import type { AccGapSettings } from '../assist/accGap';
 import { loadBindings, persistBindings, type ControlBindings } from '../input/bindings';
-import { buildProfileFile, mergeResults, openProfile, parseProfileFile, type ProfileFile, type ProfileMeta } from '../storage/profile';
+import { PROFILE_APP, PROFILE_KIND, buildProfileFile, mergeResults, openProfile, parseProfileFile, readProfileData, type ProfileFile, type ProfileMeta } from '../storage/profile';
 import { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react';
 import { CATALOG, OWNER_IDS } from '../data/catalog';
 import type { CatalogEntry } from '../data/catalog/types';
@@ -72,6 +72,11 @@ export interface AppContextValue {
   results: SavedResult[];
   /** False when localStorage is unavailable (results last for this session only). */
   persistent: boolean;
+  /**
+   * The device's saved profile was written by a newer version of the app: this version reads what it can but never
+   * writes (changes last for this session; restoring a backup is refused), so the newer data stays intact.
+   */
+  readOnly: boolean;
   setActiveVehicle(id: string): void;
   tuningFor(id: string): TuningConfig;
   setTuning(id: string, tuning: TuningConfig): void;
@@ -126,22 +131,28 @@ export function AppProvider({ children, store }: { children: ReactNode; store?: 
     settings: loadSettings(kv),
     results: loadResults(kv),
   }));
+  const readOnly = !!profile.newer;
   const [persistent, setPersistent] = useState(true);
   const [controls, setControlsState] = useState<ControlBindings>(() => loadBindings(kv));
   const setControls = useCallback(
     (next: ControlBindings) => {
       setControlsState(next);
-      persistBindings(kv, next);
+      if (!readOnly) persistBindings(kv, next);
     },
-    [kv],
+    [kv, readOnly],
   );
 
+  // Nothing is written while the stored profile is newer than this version (see `readOnly`).
   useEffect(() => {
-    setPersistent(persistSettings(kv, state.settings));
-  }, [kv, state.settings]);
+    if (!readOnly) setPersistent(persistSettings(kv, state.settings));
+  }, [kv, state.settings, readOnly]);
+  // Results are written when they change, never on opening: a stored list this version could not read (another
+  // format) is not replaced by the empty list it loaded.
+  const loadedResults = useRef(state.results);
   useEffect(() => {
+    if (readOnly || state.results === loadedResults.current) return;
     persistResults(kv, state.results);
-  }, [kv, state.results]);
+  }, [kv, state.results, readOnly]);
 
   // Cache built SimVehicles by vehicle + tuning identity (undefined = stock).
   const cache = useRef(new Map<string, { tuning: TuningConfig | undefined; vehicle: SimVehicle }>());
@@ -168,12 +179,27 @@ export function AppProvider({ children, store }: { children: ReactNode; store?: 
   }, []);
 
   const exportProfile = useCallback(
-    (includeResults: boolean) =>
-      buildProfileFile({ settings: state.settings, controls, results: state.results, extraSettings: unknownSettingsFields(readJson(kv, SETTINGS_KEY)) }, { includeResults }),
-    [kv, state.settings, state.results, controls],
+    (includeResults: boolean): ProfileFile => {
+      if (readOnly) {
+        // A newer version's profile: the backup carries the stored data exactly as it is, under its own version.
+        const raw = readProfileData(kv);
+        return {
+          app: PROFILE_APP,
+          kind: PROFILE_KIND,
+          version: profile.version,
+          exportedAt: new Date().toISOString(),
+          settings: raw.settings as ProfileFile['settings'],
+          controls: raw.controls as ProfileFile['controls'],
+          ...(includeResults && raw.results !== null ? { results: raw.results as ProfileFile['results'] } : {}),
+        };
+      }
+      return buildProfileFile({ settings: state.settings, controls, results: state.results, extraSettings: unknownSettingsFields(readJson(kv, SETTINGS_KEY)) }, { includeResults });
+    },
+    [kv, state.settings, state.results, controls, readOnly, profile.version],
   );
   const importProfile = useCallback(
     (text: string): ImportOutcome => {
+      if (readOnly) return { ok: false, error: 'This device holds a profile saved by a newer version of the simulator; restoring here would overwrite it. Open the newer version to restore.' };
       const parsed = parseProfileFile(text);
       if (!parsed.ok) return parsed;
       const settings = parsed.settings ?? state.settings;
@@ -197,7 +223,7 @@ export function AppProvider({ children, store }: { children: ReactNode; store?: 
         version: parsed.version,
       };
     },
-    [kv, state.settings, state.results],
+    [kv, state.settings, state.results, readOnly],
   );
 
   const value = useMemo<AppContextValue>(() => {
@@ -211,6 +237,7 @@ export function AppProvider({ children, store }: { children: ReactNode; store?: 
       settings: state.settings,
       results: state.results,
       persistent,
+      readOnly,
       setActiveVehicle: (id) => patch({ activeVehicleId: id }),
       tuningFor: (id) => state.settings.tunings[id] ?? defaultTuning(getVehicle(id)),
       setTuning: (id, tuning) => dispatch({ type: 'setTuning', id, tuning }),
@@ -251,7 +278,7 @@ export function AppProvider({ children, store }: { children: ReactNode; store?: 
       exportProfile,
       importProfile,
     };
-  }, [state, persistent, simVehicle, toasts, notify, controls, setControls, profile, exportProfile, importProfile]);
+  }, [state, persistent, readOnly, simVehicle, toasts, notify, controls, setControls, profile, exportProfile, importProfile]);
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
 }

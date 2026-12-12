@@ -14,6 +14,7 @@ import {
   isStockGearing,
   sanitizeGearing,
   speedAtRpmKmh,
+  stockBlockedBy,
   stockFinalDrive,
   stockGearing,
   tunedGearRatios,
@@ -94,6 +95,65 @@ describe('gearing tuning model', () => {
       expect(b.max).toBeGreaterThanOrEqual(skoda.transmission.gearRatios[i]);
       expect(b.min).toBeLessThan(b.max);
     }
+  });
+
+  it('a single gear reset never inverts the gears: blocked until the neighbour moves (Codex P2 repro)', () => {
+    const ordered = (spec: VehicleSpec, g: ReturnType<typeof stockGearing>) => {
+      const o = overall(spec, tunedGearRatios(spec, g));
+      return o.every((x, i) => i === 0 || o[i - 1] >= x * (1 + GEARING_LIMITS.minOverallStep) - 1e-9);
+    };
+    // Lexus: 2nd 3.000 then 3rd 2.790 (above stock 2nd 2.724).
+    let g = withGearRatio(lexus, withGearRatio(lexus, stockGearing(), 1, 3.0), 2, 2.79);
+    expect(tunedGearRatios(lexus, g).slice(1, 3)).toEqual([3, 2.79]);
+    expect(stockBlockedBy(lexus, g, 1)).toBe(2);
+    const reset2 = withGearRatio(lexus, g, 1, null);
+    expect(reset2).toEqual(g);
+    expect(ordered(lexus, reset2)).toBe(true);
+    // Saved and loaded, nothing is lost.
+    expect(sanitizeGearing(lexus, JSON.parse(JSON.stringify(reset2)))).toEqual(g);
+    // Move 3rd back to stock first: then 2nd can reset, and every step stays ordered.
+    expect(stockBlockedBy(lexus, g, 2)).toBeNull();
+    g = withGearRatio(lexus, g, 2, null);
+    expect(ordered(lexus, g)).toBe(true);
+    expect(stockBlockedBy(lexus, g, 1)).toBeNull();
+    g = withGearRatio(lexus, g, 1, null);
+    expect(g).toEqual(stockGearing());
+  });
+
+  it('every single-gear reset from any reachable tune keeps the order (sweep, incl. two-shaft DCTs)', () => {
+    for (const spec of [lexus, skoda, gt86, byId('2025-hyundai-elantra-n-dct-us-sedan-fwd-8dct')]) {
+      const n = spec.transmission.gearRatios.length;
+      // Push alternate gears to their limits, which makes some stock values unreachable for their neighbours.
+      let g = stockGearing();
+      for (let i = 1; i < n; i += 2) g = withGearRatio(spec, g, i, 99);
+      for (let i = 0; i < n; i += 2) g = withGearRatio(spec, g, i, 0.01);
+      for (let i = 0; i < n; i++) {
+        const after = withGearRatio(spec, g, i, null);
+        const o = overall(spec, tunedGearRatios(spec, after));
+        for (let k = 1; k < n; k++) expect(o[k - 1]).toBeGreaterThanOrEqual(o[k] * (1 + GEARING_LIMITS.minOverallStep) - 1e-9);
+        expect(sanitizeGearing(spec, JSON.parse(JSON.stringify(after)))).toEqual(after);
+      }
+    }
+  });
+
+  it('loading a tune whose stock gear now crosses a set one keeps the set ratios and moves the stock gear just enough', () => {
+    // As stored by the earlier build after the inverting reset: 2nd stock (2.724), 3rd set to 2.790.
+    const stored = { ratios: [null, null, 2.79, null, null, null, null, null], finalDrive: 3.3 };
+    const g = sanitizeGearing(lexus, stored);
+    expect(g.finalDrive).toBe(3.3);
+    expect(g.ratios[2]).toBe(2.79);
+    expect(g.ratios[1]).toBeCloseTo(2.818, 3);
+    expect(g.ratios[1]! * lexus.transmission.finalDrive[1]).toBeGreaterThanOrEqual(2.79 * lexus.transmission.finalDrive[2] * 1.01 - 1e-9);
+    // On a two-shaft DCT (overall ratios use each gear's own final drive) the same repair holds.
+    const sk = skoda.transmission;
+    // A 5th (second output shaft) set to 1.100, whose overall ratio (×3.444) now exceeds stock 4th's (0.778 ×4.769).
+    const fifth = 1.1;
+    expect(fifth * sk.finalDrive[4]).toBeGreaterThan(sk.gearRatios[3] * sk.finalDrive[3]);
+    const r = sanitizeGearing(skoda, { ratios: sk.gearRatios.map((_, i) => (i === 4 ? fifth : null)), finalDrive: null });
+    const o = overall(skoda, tunedGearRatios(skoda, r));
+    expect(r.ratios[4]).toBe(fifth);
+    expect(r.ratios[3]).toBeGreaterThan(sk.gearRatios[3]);
+    for (let k = 1; k < o.length; k++) expect(o[k - 1]).toBeGreaterThanOrEqual(o[k] * 1.01 - 1e-9);
   });
 
   it('final drive scales every output shaft and clamps to its range', () => {

@@ -10,64 +10,83 @@ one with a pointer held on the touch pedal at 35 %. They are the app's own level
 bus): they show the app plays the voices without clicks, dropouts or errors, and the light/full contrast at the stated,
 measured input. The level-matched, fixed-gear comparison is the offline one in [measurements.md](measurements.md).
 
-## Lexus LFA
+## Same gear, same engine speeds: light against full throttle
 
-26.18 s captured · AudioWorklet voices 2 · main-thread nodes 0
+Each roll-on is measured only while the engine is inside the range both cover (Codex P3
+`full_vs_light_audio_delta_uses_different_rpm_ranges`): from the first 20 Hz sample at or above the range's low end to
+the last at or below its high end, within the roll-on's own window (boundaries ±50 ms). A comparison is rejected when the
+overlap is under 300 rpm, a segment is shorter than 0.5 s, or its input is not steady (pedal ±1 %, one gear).
 
-| Phase | Loudness (LUFS) | True peak (dBTP) | Clicks | Dropouts | Pedal (%, min–max, mean) | Brake (%) | Gear | Engine speed (rpm) |
-|---|---:|---:|---:|---:|---|---|---|---|
-| idle | -36.5 | -21.8 | 0 | 0 | 0–33, 1 | 0–0 | 1 | 903–912 |
-| light pedal 35 % (pointer held), automatic | -29.6 | -18.3 | 0 | 0 | 35–35, 35 | 0–0 | 1 | 989–2,409 |
-| (release and coast) | -35.2 | -19.5 | 0 | 0 | 0–26, 0.9 | 0–0 | 1, 2 | 1,409–2,457 |
-| full throttle (W held): pull through the gears near the red line | -19.6 | -8.2 | 0 | 0 | 0–100, 98.1 | 0–0 | 2, 1, 3 | 1,389–8,885 |
-| lift-off and coast | -35.6 | -12.3 | 0 | 0 | 0–83, 2.8 | 0–0 | 3, 4, 5, 6 | 3,628–7,718 |
-| (Manual, 3rd, brake to the start rpm) | -35.5 | -14.9 | 0 | 0 | 0–33, 0.4 | 0–100 | 6, 5, 4, 3 | 2,035–7,033 |
-| Manual 3rd: 35 % roll-on from 2036 rpm | -29.4 | -17.9 | 0 | 0 | 35–35, 35 | 0–0 | 3 | 2,038–2,534 |
-| (release, brake back to the start rpm) | -35.1 | -17.3 | 0 | 0 | 0–100, 14.4 | 0–100 | 3 | 1,970–2,547 |
-| Manual 3rd: full-throttle roll-on from 1986 rpm | -21.3 | -8 | 0 | 0 | 100–100, 100 | 0–0 | 3 | 2,027–4,107 |
-| (lift) | — | -8.2 | 0 | 0 | 62–98, 80 | 0–0 | 3 | 4,151–4,194 |
+| Car | Shared range (rpm) | 35 % roll-on | Full-throttle roll-on | Contrast (LU) |
+|---|---|---|---|---:|
+| Lexus LFA | 2,056–2,504 | -29.4 LUFS over 2.15 s (35 %, gear 3, 2,063–2,504 rpm) | -21.3 LUFS over 0.55 s (100 %, gear 3, 2,056–2,499 rpm) | +8.1 |
+| Lamborghini Huracán Performante | 1,880–2,683 | -29.9 LUFS over 2.35 s (35 %, gear 3, 1,887–2,683 rpm) | -21.7 LUFS over 0.6 s (100 %, gear 3, 1,880–2,624 rpm) | +8.2 |
+| Audi TT RS | 1,582–2,043 | -30.6 LUFS over 2.15 s (35 %, gear 3, 1,592–2,043 rpm) | -23.9 LUFS over 0.9 s (100 %, gear 3, 1,582–2,017 rpm) | +6.7 |
 
-## Lamborghini Huracán Performante
+The full-throttle segments are short (the engine crosses the range quickly), so their integrated loudness rests on few
+400 ms gating blocks (stepped every 100 ms: two for the 0.55 s segment, six for the 0.9 s one).
 
-29.31 s captured · AudioWorklet voices 2 · main-thread nodes 0
+## Fixed 2.5 s windows (not matched by engine speed)
 
-| Phase | Loudness (LUFS) | True peak (dBTP) | Clicks | Dropouts | Pedal (%, min–max, mean) | Brake (%) | Gear | Engine speed (rpm) |
-|---|---:|---:|---:|---:|---|---|---|---|
-| idle | -36.5 | -21.8 | 0 | 0 | 0–35, 1 | 0–0 | 1 | 906–944 |
-| light pedal 35 % (pointer held), automatic | -30.5 | -19 | 0 | 0 | 35–35, 35 | 0–0 | 1, 2 | 1,081–3,124 |
-| (release and coast) | -34.8 | -19.3 | 0 | 0 | 0–25, 0.8 | 0–0 | 2, 3, 4 | 1,311–2,397 |
-| full throttle (W held): pull through the gears near the red line | -19.2 | -8.6 | 0 | 0 | 8–100, 98.4 | 0–0 | 4, 1, 2, 3 | 1,302–8,503 |
-| lift-off and coast | -32.1 | -9.4 | 0 | 0 | 0–73, 2.3 | 0–0 | 5, 6, 7 | 4,299–8,062 |
-| (Manual, 3rd, brake to the start rpm) | -33.8 | -10.3 | 0 | 0 | 0–34, 0.3 | 0–100 | 7, 6, 5, 4, 3 | 1,803–8,286 |
-| Manual 3rd: 35 % roll-on from 1803 rpm | -30.1 | -18.8 | 0 | 0 | 35–35, 35 | 0–0 | 3 | 1,808–2,630 |
-| (release, brake back to the start rpm) | -34.6 | -12.8 | 0 | 0 | 0–100, 13.8 | 0–100 | 3 | 1,815–2,646 |
-| Manual 3rd: full-throttle roll-on from 1828 rpm | -21.5 | -7.2 | 0 | 0 | 100–100, 100 | 0–0 | 3 | 1,906–5,169 |
-| (lift) | — | -10.5 | 0 | 0 | 59–94, 76.5 | 0–0 | 3 | 5,239–5,307 |
+The roll-on windows below run for a fixed time from the same start rpm, so the full-throttle one covers a wider and
+higher rpm range than the light one; their difference mixes engine speed with load and is not the contrast above.
 
-## Audi TT RS
+| Car | 35 % window (LUFS, rpm) | Full window (LUFS, rpm) | Difference (LU) | First reported (pedal unverified, about 20 %) |
+|---|---|---|---:|---:|
+| Lexus LFA | -29.6 (2,006–2,504) | -21.4 (2,056–4,138) | +8.2 | +14.8 |
+| Lamborghini Huracán Performante | -30 (1,859–2,683) | -21.5 (1,880–5,134) | +8.5 | +15.4 |
+| Audi TT RS | -30.6 (1,535–2,043) | -20.8 (1,582–3,111) | +9.8 | +12.2 |
 
-26.97 s captured · AudioWorklet voices 2 · main-thread nodes 0
+## Lexus LFA: every phase
+
+26.01 s captured · AudioWorklet voices 2 · main-thread nodes 0
 
 | Phase | Loudness (LUFS) | True peak (dBTP) | Clicks | Dropouts | Pedal (%, min–max, mean) | Brake (%) | Gear | Engine speed (rpm) |
 |---|---:|---:|---:|---:|---|---|---|---|
-| idle | -36.1 | -21.5 | 0 | 0 | 0–32, 0.9 | 0–0 | 1 | 755–764 |
-| light pedal 35 % (pointer held), automatic | -30.9 | -19.6 | 0 | 0 | 35–35, 35 | 0–0 | 1, 2 | 837–2,848 |
-| (release and coast) | -33.6 | -20.4 | 0 | 0 | 0–34, 1.1 | 0–0 | 2, 3 | 1,268–2,010 |
-| full throttle (W held): pull through the gears near the red line | -20.5 | -7.9 | 0 | 0 | 4–100, 98.2 | 0–0 | 3, 1, 2 | 1,261–6,949 |
-| lift-off and coast | -32.5 | -5 | 0 | 0 | 0–80, 2.7 | 0–0 | 4, 5, 6, 7 | 2,381–6,490 |
-| (Manual, 3rd, brake to the start rpm) | -33.2 | -10.8 | 0 | 0 | 0–32, 0.4 | 0–100 | 7, 6, 5, 4, 3 | 1,536–5,956 |
-| Manual 3rd: 35 % roll-on from 1538 rpm | -30.6 | -18.5 | 0 | 0 | 35–35, 35 | 0–0 | 3 | 1,540–2,048 |
-| (release, brake back to the start rpm) | -33.5 | -18.2 | 0 | 0 | 0–100, 13.7 | 0–100 | 3 | 1,519–2,064 |
-| Manual 3rd: full-throttle roll-on from 1524 rpm | -20.9 | -6.3 | 0 | 0 | 100–100, 100 | 0–0 | 3 | 1,548–3,077 |
-| (lift) | — | -7.8 | 0 | 0 | 63–87, 75 | 0–0 | 3 | 3,124–3,148 |
+| idle | -36.5 | -21.7 | 0 | 0 | 0–35, 1 | 0–0 | 1 | 903–928 |
+| light pedal 35 % (pointer held), automatic | -29.6 | -18.4 | 0 | 0 | 35–35, 35 | 0–0 | 1 | 1,031–2,421 |
+| (release and coast) | -35.1 | -20.1 | 0 | 0 | 0–20, 0.7 | 0–0 | 2 | 1,400–2,453 |
+| full throttle (W held): pull through the gears near the red line | -19.6 | -7.3 | 0 | 0 | 7–100, 98.6 | 0–0 | 2, 1, 3 | 1,386–8,882 |
+| lift-off and coast | -35.8 | -11.5 | 0 | 0 | 0–98, 3.7 | 0–0 | 3, 4, 5, 6 | 3,628–7,697 |
+| (Manual, 3rd, brake to the start rpm) | -35.5 | -14.3 | 0 | 0 | 0–35, 0.5 | 0–100 | 6, 5, 4, 3 | 2,002–7,030 |
+| Manual 3rd: 35 % roll-on from 2002 rpm | -29.6 | -18.1 | 0 | 0 | 35–35, 35 | 0–0 | 3 | 2,006–2,504 |
+| (release, brake back to the start rpm) | -35.4 | -16.9 | 0 | 0 | 0–100, 15.1 | 0–100 | 3 | 1,999–2,509 |
+| Manual 3rd: full-throttle roll-on from 2008 rpm | -21.4 | -7.7 | 0 | 0 | 100–100, 100 | 0–0 | 3 | 2,056–4,138 |
+| (lift) | — | -10.5 | 0 | 0 | 89–89, 89 | 0–0 | 3 | 4,197–4,197 |
 
-## Same-gear contrast
+## Lamborghini Huracán Performante: every phase
 
-| Car | 35 % roll-on (LUFS) | Full-throttle roll-on (LUFS) | Contrast (LU) | Start rpm (35 % / full) | First reported (pedal unverified, about 20 %) |
-|---|---:|---:|---:|---|---:|
-| Lexus LFA | -29.4 | -21.3 | +8.1 | 2,036 / 1,986 | +14.8 |
-| Lamborghini Huracán Performante | -30.1 | -21.5 | +8.6 | 1,803 / 1,828 | +15.4 |
-| Audi TT RS | -30.6 | -20.9 | +9.7 | 1,538 / 1,524 | +12.2 |
+29.16 s captured · AudioWorklet voices 2 · main-thread nodes 0
+
+| Phase | Loudness (LUFS) | True peak (dBTP) | Clicks | Dropouts | Pedal (%, min–max, mean) | Brake (%) | Gear | Engine speed (rpm) |
+|---|---:|---:|---:|---:|---|---|---|---|
+| idle | -36.5 | -21.7 | 0 | 0 | 0–35, 1.3 | 0–0 | 1 | 906–982 |
+| light pedal 35 % (pointer held), automatic | -30.5 | -18.3 | 0 | 0 | 35–35, 35 | 0–0 | 1, 2 | 1,147–3,102 |
+| (release and coast) | -34.9 | -19.4 | 0 | 0 | 0–9, 0.3 | 0–0 | 3, 4 | 1,307–2,355 |
+| full throttle (W held): pull through the gears near the red line | -19.3 | -8.2 | 0 | 0 | 19–100, 98.9 | 0–0 | 4, 1, 2, 3 | 1,302–8,476 |
+| lift-off and coast | -32.8 | -10.6 | 0 | 0 | 0–85, 3 | 0–0 | 5, 6, 7 | 4,300–8,273 |
+| (Manual, 3rd, brake to the start rpm) | -33.2 | -8.7 | 0 | 0 | 0–35, 0.3 | 0–100 | 7, 6, 5, 4, 3 | 1,850–8,304 |
+| Manual 3rd: 35 % roll-on from 1850 rpm | -30 | -17.9 | 0 | 0 | 35–35, 35 | 0–0 | 3 | 1,859–2,683 |
+| (release, brake back to the start rpm) | -34.8 | -11 | 0 | 0 | 0–95, 11.4 | 0–100 | 3 | 1,811–2,694 |
+| Manual 3rd: full-throttle roll-on from 1822 rpm | -21.5 | -8.2 | 0 | 0 | 100–100, 100 | 0–0 | 3 | 1,880–5,134 |
+| (lift) | — | -10 | 0 | 0 | 64–87, 75.5 | 0–0 | 3 | 5,227–5,271 |
+
+## Audi TT RS: every phase
+
+26.76 s captured · AudioWorklet voices 2 · main-thread nodes 0
+
+| Phase | Loudness (LUFS) | True peak (dBTP) | Clicks | Dropouts | Pedal (%, min–max, mean) | Brake (%) | Gear | Engine speed (rpm) |
+|---|---:|---:|---:|---:|---|---|---|---|
+| idle | -36.2 | -21.6 | 0 | 0 | 0–10, 0.2 | 0–0 | 1 | 755–755 |
+| light pedal 35 % (pointer held), automatic | -31 | -19.7 | 0 | 0 | 35–35, 35 | 0–0 | 1, 2 | 784–2,870 |
+| (release and coast) | -33.5 | -21.3 | 0 | 0 | 0–30, 1.2 | 0–0 | 2, 3 | 1,264–2,004 |
+| full throttle (W held): pull through the gears near the red line | -20.6 | -8.5 | 0 | 0 | 0–100, 98.1 | 0–0 | 3, 1, 2 | 1,256–7,000 |
+| lift-off and coast | -31.3 | -6.3 | 0 | 0 | 0–85, 3 | 0–0 | 3, 4, 5, 6, 7 | 2,380–6,497 |
+| (Manual, 3rd, brake to the start rpm) | -33.3 | -12 | 0 | 0 | 0–34, 0.4 | 0–100 | 7, 6, 5, 4, 3 | 1,531–5,960 |
+| Manual 3rd: 35 % roll-on from 1532 rpm | -30.6 | -19 | 0 | 0 | 35–35, 35 | 0–0 | 3 | 1,535–2,043 |
+| (release, brake back to the start rpm) | -33.6 | -18 | 0 | 0 | 0–83, 11.2 | 0–100 | 3 | 1,561–2,053 |
+| Manual 3rd: full-throttle roll-on from 1565 rpm | -20.8 | -6.8 | 0 | 0 | 100–100, 100 | 0–0 | 3 | 1,582–3,111 |
+| (lift) | — | -6.8 | 0 | 0 | 64–100, 82 | 0–0 | 3 | 3,147–3,193 |
 
 The first in-app run (PR #21) stepped the pedal with four quick arrow presses that each added 10 % to the applied
 pedal, so its "35 %" window ran at about 20 % and its contrast was larger than at 35 % (Codex P3

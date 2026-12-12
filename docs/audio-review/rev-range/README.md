@@ -280,7 +280,11 @@ the *applied* pedal (which follows a request at a foot's speed), so the pedal se
 - the Manual roll-ons run in 3rd from the same start rpm (0.25 × red line, the offline review's start), braking back
   to it between the light and the full-throttle window;
 - every window reports what was driven in it, read 20 times a second: applied pedal and brake (min, mean, max), the
-  gear shown and the engine-speed range. The labels name the measured pedal and start rpm.
+  gear shown and the engine-speed range. The labels name the measured pedal and start rpm;
+- the light/full contrast is measured over the engine-speed range both roll-ons cover, each roll-on only while inside
+  it, with rejection rules for a short overlap, a short segment or an unsteady input (Codex P3
+  `full_vs_light_audio_delta_uses_different_rpm_ranges`): +8.1 LU (LFA), +8.2 (Huracán), +6.7 (TT RS). The fixed-time
+  windows are kept, labelled as such.
 
 The level-matched comparison is the offline, fixed-gear one above (`voices.mjs`: identical simulator frames, 0.35 and
 1.0 pedal, both versions through the same trims and bus). The in-app windows are not level-matched between cars

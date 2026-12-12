@@ -117,7 +117,12 @@ export function ResultsView() {
 
   return (
     <div className="view results">
-      {!app.persistent && (
+      {app.readOnly ? (
+        <div className="callout callout--warning" role="note">
+          This device's saved profile was made by a newer version of the simulator, so this version saves nothing: new results are kept until the tab
+          closes, and the saved ones stay as the newer version left them.
+        </div>
+      ) : !app.persistent && (
         <div className="callout callout--warning" role="note">
           Storage is unavailable in this browser mode (e.g. Private Browsing). Results will be kept until the tab closes.
         </div>

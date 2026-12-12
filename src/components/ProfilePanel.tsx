@@ -91,7 +91,16 @@ export function ProfilePanel() {
         Everything below is saved on this device as you change it and comes back the next time you open the simulator, also after an update. Export a
         backup to keep it safe or to move it to another device.
       </p>
-      {!app.persistent && (
+      {app.readOnly && (
+        <div className="callout callout--warning" role="note">
+          <Icon name="warning" size={18} />
+          <span>
+            The profile saved on this device was made by a newer version of the simulator (profile v{app.profile.version}). This version shows what it
+            can read but saves nothing, so the newer profile stays intact: changes last until the page closes, and restoring a backup is turned off here.
+          </span>
+        </div>
+      )}
+      {!app.persistent && !app.readOnly && (
         <div className="callout callout--warning" role="note">
           <Icon name="warning" size={18} />
           <span>This browser is not saving (private browsing or storage turned off): changes last until the page closes. Export a backup to keep them.</span>
@@ -139,7 +148,7 @@ export function ProfilePanel() {
         <Button icon="download" variant="primary" onClick={exportFile}>
           Export profile
         </Button>
-        <Button icon="save" onClick={() => fileRef.current?.click()}>
+        <Button icon="save" onClick={() => fileRef.current?.click()} disabled={app.readOnly}>
           Restore from file…
         </Button>
         <input

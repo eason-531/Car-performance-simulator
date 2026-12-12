@@ -49,14 +49,23 @@ a new key that silently starts empty.
   `cps:profile` record existed (any device that used the app before this release).
 - At start-up, before anything is loaded, `openProfile` runs every migration whose `to` is above the stored version,
   over the stored data, in order, and records the new version. Each migration runs once per device.
-- Data stored by a **newer** version (the record's version is above this build's) is left exactly as it is: nothing
-  is migrated or rewritten, so opening an older build (an old tab, a preview deployment) cannot damage it.
+- Data stored by a **newer** version (the record's version is above this build's) is left exactly as it is. This
+  build then runs **read-only**: it loads what it can read and works for the session, but writes nothing to any
+  profile key (settings, tunes, bindings, results, the version record), whatever the user changes; restoring a
+  backup is refused, and an exported backup is the stored data byte for byte under the newer version. The Profile
+  tab and the Results page say so. Opening an older build (an old tab, a preview deployment) therefore cannot
+  damage a newer profile.
+- Results are written when they change, never on opening, so a stored list this build cannot read is not replaced
+  by the empty list it loaded.
 - Every loader validates what it reads (`sanitizeSettings`, `sanitizeTuning`, `sanitizeGearing`, `parseBindings`,
   `sanitizeResult`): anything missing or malformed falls back to its default, field by field, never the whole
   profile.
-- **Top-level settings fields this build does not know are kept** when it saves (`unknownSettingsFields`), so an older
-  build never erases a setting a newer one added. Nested unknown fields (inside one car's tune) are not kept; put new
-  per-car data in new top-level fields or bump the version.
+- When a build of the **same** profile version saves (a newer build added something without a version change), it
+  keeps what it cannot read: unknown top-level settings fields (`unknownSettingsFields`), tunes of cars it does not
+  know and unknown fields inside the tunes it saves (`mergeUnknownTunings`; resetting a car to stock drops its tune,
+  unknown fields included), and favourites its catalog does not have. Selections that name an unknown car (active
+  car, drag lanes, test comparison, dyno cars) fall back to defaults when saved. Anything else that an older build
+  could not keep needs a version bump (below).
 
 ## Backup file
 
@@ -96,8 +105,10 @@ a new key that silently starts empty.
    (`{ settings, controls, results }`, any of them possibly missing or malformed) and returns it in the new shape; it
    must never throw. Remove the old field in the same migration (unknown fields are otherwise kept). Add a test that
    runs it from every earlier version.
-4. **Changing the bindings format**: bump the record's own `version` in `bindings.ts` and convert the old format in a
-   profile migration; `parseBindings` ignores a record of another version.
+4. **Changing the bindings or results format**: raise `PROFILE_VERSION` (so older builds go read-only instead of
+   resetting them), bump the bindings record's own `version` in `bindings.ts` where it applies, and convert the old
+   format in a profile migration; `parseBindings` ignores a record of another version and `loadResults` anything
+   that is not a list.
 5. **Removing a car or changing its gear count**: nothing to migrate: its tune is dropped or its gear list falls back
    to stock on load (the final drive is kept). Car ids that change go through `canonicalId` (the catalog's legacy-id
    map).
@@ -109,4 +120,4 @@ a new key that silently starts empty.
 
 | Version | Change |
 |---|---|
-| 1 | Baseline (this release): the profile record; settings gain gearing in car tunes and the remembered traffic, drag distance, dyno and sound choices, all additive with defaults. No stored data is rewritten. |
+| 1 | Baseline (this release): the profile record; settings gain gearing in car tunes and the remembered traffic, drag distance, dyno and sound choices, all additive with defaults. No stored data is rewritten. Read-only mode for newer profiles; unknown tunes, tune fields and favourites kept on save (Codex P2 `opening_newer_profile_overwrites_unrecognized_data`). |
