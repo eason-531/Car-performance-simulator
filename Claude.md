@@ -9,7 +9,7 @@ schema: claude-change-log/v1
 branch: claude/keen-goldberg-o3ruz0 (from origin/main b7a4467 = PR #21 merge; log cleared per Rule 3)
 pr_base: main
 pull_request: none (not requested)
-tested_sha: 7081ef2 (code, tests, docs, harness); this file follows in a docs-only commit
+tested_sha: 7081ef2 (gearing, profile, drag, dyno, ACC, Codex P3s); b870540 (neutral, on top); this file follows in docs-only commits
 codex_md: read; content = PR #21 (merged) branch review; both P3 findings executed here (see codex_findings); file left as is (Codex owns it, Rule 3)
 owner_requests (2026-12-12, in order):
   1: gear ratio adjustments in tuning
@@ -19,6 +19,7 @@ owner_requests (2026-12-12, in order):
   5: drag race: cars past the finish line still make sound -> patch; add gradual braking sound and fade far away
   6: dyno: reveal all data a dyno shows after the pull, graph especially, after the in-game pull
   7: ACC settings synced across all cars and saved (custom 0.5 s -> 0.5 s on every visit)
+  8: neutral for revving at a standstill; then "make it possible when driving as well"
 audit_before_change:
   already_persisted: settings cps:v1:settings (active car, tunings, shiftMode, driveMode, launch, favorites, dragLanes, testCompare, timingBasis, accGap, clusterLayout), controls cps:v1:controls {version 1, slots}, results cps:v1:results
   not_persisted: Live Drive traffic mode/seed/road (reset to off each mount), drag distance, dyno cars/showStock/measure/table, sound on/off
@@ -51,6 +52,16 @@ changes:
     src/lib/dynoReport.ts (new): peaks from the sheet's own fields (match peak cards; plateau position decided by computeDyno), chartAxis rpm|speed (mixed EV on motor rpm), power band >= 90 %, torque plateau >= 95 %, band mean, other-measure peak + drivetrain loss, peak boost (null NA/EV), sweep range
     LineChart: peaks (dot, guide, label, overlap nudge, fade-in keyed by peaksKey), sweep cursor with heads at revealX
     DynoView: during pull cards show live reading at sweep (Pulling · x rpm), button "Pulling…", no peaks/sheet; after (and before any pull) peak markers on power/torque/boost and DynoSheetPanel table (peak power PS+kW @, peak torque @, other-measure peak + loss, band, band mean, plateau, boost, PS/t + kg, sweep), "Dyno sheet · pull complete" after a pull
+  neutral (commit b870540):
+    simulator.ts: neutralOn, driveWanted; setNeutral(on) never refused: on -> shift cleared, coupling slipping (ICE); off -> driveWanted, tryLeaveNeutral each step: engages when speed >= NEUTRAL_ENGAGE_GUARD_MS (2 m/s) or (ICE) rpm <= idle + 800 (EV at once); engagement: gear = gearForSpeed (lowest gear with inputRpm <= 0.85 x wotUpshiftRpm; 1 below 0.8 m/s; virtual gearbox when active), coupling slipping, clutchEngage 0 (driver clutch) / 1 (TCU), timers reset; engagingDrive getter; reset() clears; requestShift refused in N
+    combustion step in N: gearbox decisions skipped (CVT ratio control runs with throttle 0), throttle = pedal >= 0.98 ? pedal : min(pedal, clamp((target - rpm)/1200)) with target = idle + (revLimit + 300 - idle) x pedal^1.2 (neutralTargetRpm); while driveWanted throttle 0 (idle control only); speed limiter and manual clutch hold skipped; hybrid input/axle motor demand 0; engine free: omega += engineT/inertia dt, inputTorque 0, coupling slipping
+    electric step in N: driveElectric(throttle 0), creep off, engineRpm = motor rpm (virtual idle with e-Shift)
+    liveDrive.ts: DisengageReason += 'neutral'; setNeutral(on) disengages assists on N; engage() refused in N; cruiseSet/cruiseResume refused (NEUTRAL_REFUSAL 'In neutral: select drive (N) first'); step() disengages assists if neutral
+    useDriveSimulation: snapshot neutral/engagingDrive; setNeutral command at logical time; toggleAutoDrive returns 'neutral'; LateRefusal action 'neutral'
+    actions/bindings: DigitalAction 'neutral' (Gears group), defaults key 'g', pad button 11 (right stick press)
+    DriveView: N button (aria-pressed, labels Neutral / Neutral on: select drive / Neutral: drive engages when the revs drop), G/pad action, Auto/Manual (chooseMode) and M key also leave N, paddles in N -> flash, cluster mode N or N->D and gear N, no shift lights in N, paddles centre Neutral / Engaging drive… with N; CANCEL texts for neutral
+    measured spin-down from the limiter (free engine, friction only): IS 200t 6,257 -> idle ~3.7 s, Superb ~3.2 s, LFA ~3.6 s, GR86 ~3.6 s (wait for idle + 800 ~2.6-3.1 s); steady IS 200t revs 2,008 / 3,162 / 5,062 rpm at 30 / 50 / 80 % pedal
+    first in-app run (before the change to "never refused"): selecting D after a limiter rev and pressing W at once kept the car in N (the old guard waited for the pedal) -> redesigned: throttle closed while waiting, engagement independent of the pedal
   pedal: Pedal.tsx arrow keys step from keyTarget (last key-commanded value, cleared by pointer down/blur/hidden), landing on whole tens
 codex_findings:
   live_drive_audio_harness_mislabels_light_pedal: fixed in product (Pedal keyTarget) and harness (app-check.mjs): holdPedal(35) pointer at computed height + wait applied 35 +-1; Manual 3rd via toGear, brakeTo(0.25*red) before each roll-on, full marked after applied reads 100; marks at every release so measured windows hold one input; sampler 50 ms (applied pedal/brake aria-valuenow, .readout__gear, Engine speed meter) -> per phase driven {throttlePct, brakePct, gears, rpm}; rmsLeft/RightDb added; --only drag, --dist
@@ -59,9 +70,11 @@ evidence (headless Chromium 158.0.8127.88, no human listening):
   rev_range_reproduction: worktree 2a01235, its voices.mjs --base 66cfe71 --docs scratch -> all tables identical to committed measurements.md (diff tail -n +5 empty), exit 0
   rev_range_in_app (docs/audio-review/rev-range/app-check-rev-range.md): 3 cars, page errors 0, clicks 0, dropouts 0 every phase, worklet voices 2, main-thread 0; light windows pedal 35-35 %, full 100-100 %, gear 3 only; start rpm light/full lfa 2036/1986, huracan 1803/1828, ttrs 1538/1524; contrast full-light +8.1 / +8.6 / +9.7 LU (first report +14.8 / +15.4 / +12.2 with unverified ~20 % pedal)
   drag (docs/audio-review/drag-run-out/README.md): before = main b7a4467 built in worktree (--dist), after = this branch; dead heat Lexus vs Lexus: race -17.1 vs -17.1 LUFS (half-second RMS within 0.2 dB), past line -16.9 (before, until cut) vs -28.8 LUFS incl fade, -11 dB within 0.5 s; uneven Lexus (L) vs Chiron SS (R): Chiron after its finish R before -23..-24 dB held 6 s, after -32.8 -> -44.6 -> -46.7; trailing Lexus L ~-29 dB vs -22 before (distance); clicks/dropouts 0, page errors 0 both builds
+  neutral_in_app (docs/audio-review/neutral/README.md, app-check --only neutral, IS 200t, Superb, LFA): N idle, blips, 50 % held, floored on the limiter, released, select D with pedal floored (waits, engages 1st, pulls), N while driving coasting and revving, back to D at speed (gears 3-7 chosen/upshifted); clicks 0, dropouts 0, page errors 0 every phase; worklet voices 2, main-thread 0
+  drive_layout_neutral (scratch shots 1180x820, 1024x768): N button in the bar, no horizontal overflow (scrollWidth = viewport), cluster N + REV light at standstill
   ui_shots (scratch, not committed): Tuning gearing panel (Lexus stepped, Taycan reduction, Civic CVT), Controls Profile tab, Dyno during/after pull at 1180x820; page errors 0
 verification:
-  npm_run_check: PASS on 7081ef2 tree (Node 22.23.5): typecheck, lint, vitest 64 files passed + 2 skipped / 1755 tests passed + 2 skipped (main 1720 + 35), vite build (pre-existing chunk-size warning)
+  npm_run_check: PASS on 7081ef2 tree (Node 22.23.5): typecheck, lint, vitest 64 files passed + 2 skipped / 1755 tests passed + 2 skipped (main 1720 + 35), vite build (pre-existing chunk-size warning); PASS on b870540 tree: 66 files + 2 skipped / 1772 tests + 2 skipped (+17: physics/__tests__/neutral.test.ts 15, __tests__/Neutral.ui.test.tsx 2)
   git_diff_check: clean
   new_tests: tuning/__tests__/gearing.test.ts (model, stock identity all cars, bounds, order across shafts, sanitize, physics: Superb 0-100 shorter fd faster, Type R vmax lower, Taycan reductions/upshift, CVT/hybrid), storage/__tests__/profile.test.ts (round trip every remembered area, legacy defaults, sanitize, unknown fields kept, migrations once/in order, newer untouched, backup round trip, results export, newer file, damaged file, merge, keys pinned), lib/__tests__/dynoReport.test.ts, audio/__tests__/dragSound.test.ts, runners run-out tests, __tests__/Pedal.test.tsx, Dyno.ui, Profile.ui, Acc.ui (+2: 0.5 s Enter saved and same on 3 cars after reload; fresh-profile step remembered), App.smoke gearing persists across reload
   behaviour_changes_to_existing_tests: Acc.ui fresh-profile test now expects the number saved on blur (shown normalised "0.0" for "0") before the click
@@ -76,6 +89,7 @@ decisions_and_assumptions:
 open_items:
   - human listening (no device): drag run-out levels (tyre roar -18 dB at 200 km/h, brake hiss -22 dB), trailing-car attenuation in very uneven races; rev-range sign-off from PR #21 still open
   - native iPad Safari: sound auto-start on first gesture after a saved "on" (touchend/click) not verified on a device
+  - neutral: no per-car stationary/neutral rev limits (some ECUs cap revs in N or P; no data) and no converter drag in N; free-rev spin-down uses the engine data's inertia and friction (the LFA's 0.28 kg m2 makes it fall slower than the real car is known to; engine data not changed here)
   - same-car dead heat: two identical voices sum coherently only if created in one render quantum (pre-existing behaviour; noise cache keeps creation back to back)
 owner_decisions_open:
   - whether trailing cars should fade with distance during the race (currently yes, chase-camera model)
