@@ -8,64 +8,76 @@
 {
   "schema": "codex-branch-review/v1",
   "branch": "claude/keen-goldberg-o3ruz0",
-  "reviewed_head": "93783eb0ddb3d0227cb44e7bd1c54f925620ddf6",
-  "claude_md": "a8b33c38fdadf8bdab9b064ad44a7240df3a6975",
-  "log_commit": "93783eb0ddb3d0227cb44e7bd1c54f925620ddf6",
-  "implementation": "7081ef2d19dc717793068b8208987104a8a77f88",
-  "base": "b7a4467e4de53629e17fefa6b381730b8ca5d406",
+  "reviewed_head": "9e1267007c79d0d8f0c1324fdd1e34126e965504",
+  "claude_md": "5c8717b467fb3226759137a128d481d44b5416e8",
+  "log_commit": "9e1267007c79d0d8f0c1324fdd1e34126e965504",
+  "implementation": [
+    "b87054095c1ffc22dccbca9fd63863b82759af15",
+    "6cd298696ad042c4e3d2438bc7b078fbbb7e5710"
+  ],
+  "base": "41e85c67b7382df3099334a84e4fe3d5a8a600f3",
   "pull_request": null,
-  "objective": "Deliver reliable gearing customization and persisted/restorable settings with global ACC gap, post-finish drag audio, and dyno pull/readout support.",
+  "objective": "Finish reliable Live Drive Neutral and protect existing profiles, gearing and audio evidence through updates.",
   "observations": [
-    "The branch-local log and implementation are two Claude-authored commits after the pinned main merge base. The second commit changes only Claude.md. GitHub has no PR for this branch. The previous Codex review was inherited from main.",
-    "The diff adds per-gear/final-drive/motor reduction tuning and a versioned profile, persists traffic/road, drag and dyno choices and sound, saves ACC custom gaps, adds drag braking and distance attenuation, and adds a live dyno sweep and post-pull peak markers and printout.",
-    "The keyboard target and the harness fix the earlier under-applied 35% label. Rev-range replay is now documented with explicit commits and scratch output."
+    "The pinned commits and new Claude.md entries corroborate Live Drive Neutral and fixes to the prior review. Neutral decouples propulsion, allows ICE free revs and coasting, cancels Auto Drive and cruise, and waits for revs to fall before engaging drive near standstill.",
+    "The previous gearing reset case is covered by unit and UI tests. The older app now blocks writes when a newer profile exists at mount, and exports that profile's raw domains. The audio report separates matched-RPM from fixed-duration results and rejects short or small-overlap windows."
   ],
   "findings": [
     {
-      "id": "opening_newer_profile_overwrites_unrecognized_data",
+      "id": "open_older_tab_overwrites_newer_profile",
       "priority": "P2",
       "files": [
-        "src/storage/profile.ts:91-98",
-        "src/state/AppState.tsx:122-144",
-        "src/storage/settings.ts:149-155",
-        "src/storage/results.ts:133-140",
-        "docs/user-profile.md:49-58"
+        "src/state/AppState.tsx:126-155",
+        "src/state/AppState.tsx:200-214",
+        "docs/user-profile.md:50-57"
       ],
-      "evidence": "An isolated AppProvider/Controls Profile mount at the reviewed head, with version-2 metadata and no user action, replaced a future-format results envelope with [] and stripped an unknown field from a known car's saved tune. Metadata still declared version 2. openProfile's early return does not guard the unconditional settings/results persistence effects.",
-      "impact": "Opening the older build on a device with a newer profile can permanently destroy newer saved results and tune fields before the user interacts.",
-      "acceptance": "Opening a newer on-device profile preserves its raw stored keys. Verify compatible and incompatible newer settings, nested tunes, controls and results through normal app mount, edits and restart. If an older build offers any write or restore path, preserve newer data or clearly prevent the destructive write."
+      "evidence": "The provider captures profile metadata once. In an isolated app-level probe, the old provider mounted with v1, then the shared store gained v2 metadata, newer settings and a future results envelope. A routine distance change rewrote settings from stale state, removed the newer Lexus tune and changed the newer sound preference. The v2 metadata stayed intact.",
+      "impact": "The startup guard closes the original repro but an already-open tab can still destroy data after a newer build migrates the shared profile.",
+      "acceptance": "Verify two-tab version changes and guard every persistent profile write, including settings, results, bindings and restore, against the live version. Older tabs can continue session-only and disclose that state. Preserve all raw domains after an upgrade followed by stale-tab edits."
     },
     {
-      "id": "individual_gear_reset_can_invert_ratios_and_erase_tune",
+      "id": "neutral_defaults_displace_existing_custom_bindings",
       "priority": "P2",
       "files": [
-        "src/components/GearingPanel.tsx:103-110",
-        "src/components/GearingPanel.tsx:178-180",
-        "src/tuning/gearing.ts:111-121",
-        "src/tuning/gearing.ts:141-158"
+        "src/input/bindings.ts:68-75",
+        "src/input/bindings.ts:91-101",
+        "src/input/bindings.ts:209-219",
+        "src/input/bindings.ts:254-265"
       ],
-      "evidence": "In the Lexus IS200t Tuning panel at the pinned head, a valid second/third tune of 3.000/2.790 became stock second 2.724 with third still 2.790 after clicking Reset 2nd gear to stock. The persisted effective ratios were inverted (8.534292 then 8.74107), and the reload sanitizer returned an empty custom gear list.",
-      "impact": "A normal reset can produce a physically inverted upshift and silently discard other custom ratios on reload.",
-      "acceptance": "Every individual adjustment and reset keeps the overall ratios ordered with the supported minimum gap. When a stored adjacent ratio conflicts with stock, preserve user edits or clearly describe an atomic resolution. Verify tune behavior and persistence after reload, including multi-shaft DCT."
+      "evidence": "The unchanged v1 bindings parser fills new Neutral defaults before ordering duplicate actions. A valid old custom Reset=G loaded with Reset unbound, and InputRouter dispatched Neutral for G in the isolated probe.",
+      "impact": "Upgrading can take an existing custom input away and silently make it disengage propulsion and assists in Live Drive.",
+      "acceptance": "Existing explicit keyboard/controller mappings win over new Neutral defaults. Test an old G binding, an old right-stick-click binding, and clean defaults while leaving Neutral available by button or optional reassignment."
     },
     {
-      "id": "full_vs_light_audio_delta_uses_different_rpm_ranges",
+      "id": "profile_backup_omits_compatible_preserved_data",
       "priority": "P3",
       "files": [
-        "scripts/audio-review/app-check.mjs:347-365",
-        "docs/audio-review/rev-range/app-check-rev-range.md:58-70"
+        "src/storage/settings.ts:197-231",
+        "src/state/AppState.tsx:181-209",
+        "src/storage/profile.ts:114-124",
+        "docs/user-profile.md:63-88"
       ],
-      "evidence": "The harness measures two fixed 2.5 s windows and uses full-phase loudness. The committed TT RS tables show 1540–2048 rpm at 35% versus 1548–3077 rpm at full throttle. Matching gear and nominal start does not control RPM across the loudness comparison. Full-phase numbers alone cannot isolate the reported load effect.",
-      "impact": "The improved pedal readings support a same-gear driving comparison, but the published delta still mixes RPM-dependent sound with pedal load.",
-      "acceptance": "Report measured throttle and gear for valid matched-RPM windows, and reject missing/invalid overlap or audio outside the stated window. Preserve fixed-time figures only when explicitly described as such. Regenerate the evidence and preserve pinned replay commands."
+      "evidence": "A Controls > Profile export on current-version data dropped a future field inside the Lexus tune, a future car's tune and that car's favourite despite all three still being present in storage. Export passes sanitized app state plus unknown top-level fields only. Restore also keeps only top-level extras.",
+      "impact": "A backup transferred or restored through an older compatible build can lose otherwise preserved settings.",
+      "acceptance": "Verify backup export and import preserve compatible unknown-car tunes, extra fields of existing tunes, and favourites, or explicitly refuse incompatible data before replacement; prove an export/restore round trip."
+    },
+    {
+      "id": "matched_roll_on_report_accepts_different_gears_or_failed_audio_measure",
+      "priority": "P3",
+      "files": [
+        "scripts/audio-review/app-check.mjs:327-354",
+        "scripts/audio-review/app-check.mjs:702-721"
+      ],
+      "evidence": "The matched helper requires one gear per segment but never compares them. A pinned helper probe with matched RPM and 35/100% pedals accepted gear 2 versus gear 4 and a missing WAV, returning valid:true, null loudness readings and 0 LU contrast. The real Chromium run also rejected the LFA at 55 RPM overlap, far below the 300 RPM threshold, yet wrote its report and moved on with exit 0. Huracán and TT RS had valid measured comparisons.",
+      "impact": "The review tool can emit fabricated or cross-gear evidence after a regression or failed measurement.",
+      "acceptance": "Both windows must use the intended same gear and have finite audio readings. Invalid or missing comparisons must fail the evidence run, including missing FFmpeg measurements and gear mismatch. Preserve the explicit fixed-time vs matched-RPM labels. Ensure each requested car produces a valid paired run under the normal evidence path, and expose actionable setup or capture failures."
     }
   ],
   "open_items": [
-    "Verify the live restore paths against partial persistence failures and newer backup compatibility as part of profile work.",
-    "Native iPad Safari saved-sound activation, listening sign-off for braking/fade and rev-range changes, and the chase-camera attenuation trade-off remain open."
+    "Confirm proposed Neutral behavior with per-car stationary rev-limit data if available. Current model omits those caps and converter drag. Native iPad Safari touch/audio and human listening remain open."
   ],
   "dependencies": [
-    "Eason owns PR creation and merge approval. An available listener with native iPad Safari can verify first-gesture audio and the sound balance. Eason's product choice is whether to attenuate the trailing drag car before the finish."
+    "Eason owns opening any PR or merge. Hardware or a tester with an iPad is needed for native Safari input/audio and listening sign-off."
   ],
   "execution_policy": [
     "Own the current objective end to end in this work session. Use the handoff and current branch backlog to choose a substantial, coherent batch. Resolve verified priority findings, independently inspect the affected flow for closely related defects and missing edge cases, and continue into the next highest-value unblocked work within the approved branch scope while capacity remains. Complete the work to a usable and verified state. Avoid arbitrary quotas, unrelated changes, and stopping after the first fix when more relevant work can be completed safely.",
@@ -73,10 +85,9 @@
     "Before wrapping up, review the diff, run the relevant checks (including npm run check when feasible), regenerate affected outputs, and verify compatibility and source provenance where applicable. Record completed work, evidence, checks actually run, and remaining blockers in the branch's Claude.md under its existing rules. Keep measured data and assumptions explicit. Reuse the existing PR workflow."
   ],
   "verification": {
-    "local": "Node 22.23.5 npm run check passed at 93783eb: typecheck, lint, 1755 tests passed and 2 skipped, and production build passed with the existing chunk-size warning. git diff --check clean. Two independent isolated app-level regression probes reproduced the P2 findings.",
-    "ci": "https://github.com/eason-531/Car-performance-simulator/actions/runs/48974575806 passed npm ci, typecheck, lint, test and Vite build at 93783eb.",
-    "drag": "Independent production Chromium 158.0.8127.0 --only drag at 93783eb passed with zero page errors, detector clicks and dropouts in both cases. Dead heat measured -17.2 LUFS through the race and -28.4 LUFS on run-out. Uneven run-out phases measured -31.4 and -33.6 LUFS, followed by silence on both cases.",
-    "limits": "The branch's measured rev-range table was audited as committed. Independent browser replay here covered the drag cases. Human listening and native iPad Safari remain unverified."
+    "ci": "https://github.com/eason-531/Car-performance-simulator/actions/runs/48977896425 passed install, typecheck, lint, tests and build at 9e12670.",
+    "local": "Node 22 local npm run check passed typecheck and lint, then 1,778 tests passed, two skipped, one failed at the existing immediate Auto Drive engagement assertion. The focused Auto Drive, Neutral UI and physics, profile and gearing rerun passed 47/47. Independent production build passed with existing chunk warning. git diff --check clean.",
+    "audio": "Pinned production Chromium 158.0.8127.0 Neutral checks for IS200t, Superb and LFA completed with zero page errors, detector clicks or dropouts. Rev-range check returned exit 0 with 8.3 LU Huracán, 7.3 LU TT RS and LFA rejected at 55 RPM overlap; one LFA detector hit, no dropouts or page errors. Supplemental probes reproduced the profile, binding and measurement findings. Native Safari and human listening remain unverified."
   }
 }
 ```
