@@ -55,6 +55,17 @@ APIs) and is designed for iPad Safari.
     one row under the road, and the traffic / road settings, the following-gap
     choice and the performance timer sit below the driving controls.
   - Automatic or manual shifting.
+  - **Neutral (N)**, at a standstill or while driving: the **N** button (or
+    `G`, or the controller's right-stick press) disconnects the drive, so the
+    car coasts and the accelerator revs the engine freely: a part pedal holds
+    the revs (about 2,000 rpm at 30 % and 3,150 at 50 % on the IS 200t), a
+    floored pedal bounces it on the rev limiter, and the sound follows.
+    Selecting drive again (N, Auto or Manual) works at any speed and picks the
+    gear for the road speed; near standstill it waits, throttle closed, until
+    the engine is back near idle (the cluster shows N→D), so a revved engine is
+    never dropped into gear. Auto Drive and cruise switch off in N. Details
+    and in-app measurements:
+    [`docs/audio-review/neutral`](docs/audio-review/neutral/README.md).
   - **Drive mode: Normal or Sport** (one setting for every car, remembered;
     Normal by default). For now it changes only how the automatic picks gears.
     **Normal** behaves like a modern economy-minded automatic: holding a steady

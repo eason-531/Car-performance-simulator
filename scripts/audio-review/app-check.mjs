@@ -20,6 +20,8 @@
  * `--only drag`: Drag Race sound past the finish line (a dead heat of one car with itself, then a fast car against a
  * slow one): the race before the line, the run-out after it (lift, gentle braking, distance) and the end fade, with
  * the left and right channels measured apart (lane A is panned left, lane B right); written to app-check-drag.json.
+ * `--only neutral`: Live Drive in N (Lexus IS 200t, Škoda Superb 280, Lexus LFA): blips and held revs at a standstill,
+ * the limiter, then N while driving (coasting, revving) and back to drive; written to app-check-neutral.json.
  * `--dist <dir>`: serve another production build (e.g. one made from main in a worktree) for a before/after check.
  *
  * Every phase also reports what was actually driven in it, read from the app 20 times a second: the applied
@@ -322,6 +324,8 @@ const onlyFallback = args.only === 'fallback';
 const onlyRevRange = args.only === 'rev-range';
 /** `--only drag` runs just the Drag Race sound past the line (written to app-check-drag.json). */
 const onlyDrag = args.only === 'drag';
+/** `--only neutral` runs just neutral revving in Live Drive (written to app-check-neutral.json). */
+const onlyNeutral = args.only === 'neutral';
 try {
   if (onlyRevRange) {
     const { page, errors } = await openPage(false);
@@ -412,7 +416,59 @@ try {
     }
     errorsAll.push(...errors);
   }
-  if (!onlyFallback && !onlyRevRange && !onlyDrag) {
+  if (onlyNeutral) {
+    const { page, errors } = await openPage(false);
+    const h = helpers(page);
+    for (const [id, label] of [[LEXUS, 'lexus'], [SKODA, 'skoda'], ['2012-lexus-lfa-us-coupe-rwd-6amt', 'lfa']]) {
+      await h.loadCar(id);
+      await h.start();
+      await h.mark('idle in D');
+      await h.sleep(1500);
+      await page.keyboard.press('g');
+      await h.mark('N: idle');
+      await h.sleep(1000);
+      await h.mark('N: three blips (full pedal 0.25 s)');
+      for (let i = 0; i < 3; i++) {
+        await page.keyboard.down('w');
+        await h.sleep(250);
+        await page.keyboard.up('w');
+        await h.sleep(900);
+      }
+      const held = await h.holdPedal(50);
+      await h.mark(`N: pedal ${held.applied} % held`);
+      await h.sleep(2500);
+      await held.release();
+      await h.mark('N: pedal floored, on the limiter');
+      await page.keyboard.down('w');
+      await h.sleep(2500);
+      await page.keyboard.up('w');
+      await h.mark('N: released, back to idle');
+      await h.sleep(2500);
+      await page.keyboard.press('g');
+      await h.mark('select D with the pedal floored: engages when the revs drop, then accelerates');
+      await page.keyboard.down('w');
+      await h.sleep(5000);
+      await page.keyboard.up('w');
+      await page.keyboard.press('g');
+      await h.mark('N while driving: coasting');
+      await h.sleep(2000);
+      await h.mark('N while driving: revving (full pedal 1.5 s)');
+      await page.keyboard.down('w');
+      await h.sleep(1500);
+      await page.keyboard.up('w');
+      await h.sleep(600);
+      await page.keyboard.press('g');
+      await h.mark('back to D while driving, light pedal');
+      const light = await h.holdPedal(30);
+      await h.sleep(2500);
+      await light.release();
+      await h.mark('end');
+      await h.sleep(200);
+      report.runs[`neutral-${label}`] = await h.stop(`neutral-${label}`);
+    }
+    errorsAll.push(...errors);
+  }
+  if (!onlyFallback && !onlyRevRange && !onlyDrag && !onlyNeutral) {
   const { page, errors } = await openPage(false);
   const h = helpers(page);
 
@@ -589,7 +645,7 @@ try {
   }
 
   // AudioWorklet unavailable: the main-thread fallback must still play.
-  if (!onlyRevRange && !onlyDrag) {
+  if (!onlyRevRange && !onlyDrag && !onlyNeutral) {
   const fb = await openPage(true);
   const f = helpers(fb.page);
   await f.loadCar(LEXUS);
@@ -606,7 +662,7 @@ try {
   }
 } finally {
   report.pageErrors = errorsAll;
-  writeFileSync(join(out, onlyFallback ? 'app-check-fallback.json' : onlyRevRange ? 'app-check-rev-range.json' : onlyDrag ? 'app-check-drag.json' : 'app-check.json'), JSON.stringify(report, null, 1));
+  writeFileSync(join(out, onlyFallback ? 'app-check-fallback.json' : onlyRevRange ? 'app-check-rev-range.json' : onlyDrag ? 'app-check-drag.json' : onlyNeutral ? 'app-check-neutral.json' : 'app-check.json'), JSON.stringify(report, null, 1));
   const range = (x) => (x ? `${x.min}–${x.max}` : '—');
   for (const [name, run] of Object.entries(report.runs)) {
     console.log(`${name} (${run.seconds} s, worklet voices ${run.worklets}, main-thread nodes ${run.mainThreadNodes})`);

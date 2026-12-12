@@ -55,9 +55,9 @@ const key = (k: string): KeyBinding => ({ type: 'key', key: k });
 const button = (index: number): PadBinding => ({ type: 'button', index });
 
 /**
- * Defaults. The keyboard keeps the original Live Drive keys; the controller
+ * Defaults. The keyboard keeps the original Live Drive keys (G for neutral); the controller
  * follows the standard Gamepad layout (Xbox: RT/LT pedals, RB/LB shifts,
- * left stick steering, D-pad lanes and cruise speed). A wheel has no default:
+ * left stick steering, D-pad lanes and cruise speed, right stick press for neutral). A wheel has no default:
  * layouts differ by model, so it is mapped once on the Controls page.
  */
 export const DEFAULT_BINDINGS: ControlBindings = {
@@ -68,6 +68,7 @@ export const DEFAULT_BINDINGS: ControlBindings = {
     shiftUp: key('e'),
     shiftDown: key('q'),
     shiftMode: key('m'),
+    neutral: key('g'),
     laneLeft: key('z'),
     laneRight: key('x'),
     autoDrive: key('a'),
@@ -94,6 +95,7 @@ export const DEFAULT_BINDINGS: ControlBindings = {
     shiftUp: button(5),
     shiftDown: button(4),
     shiftMode: button(9),
+    neutral: button(11),
     laneLeft: button(14),
     laneRight: button(15),
     autoDrive: button(3),

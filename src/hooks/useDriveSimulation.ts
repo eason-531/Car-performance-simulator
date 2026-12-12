@@ -3,6 +3,7 @@ import {
   BRAKE_CANCEL,
   DEFAULT_TRAFFIC_SEED,
   LiveDriveLoop,
+  NEUTRAL_REFUSAL,
   type AutoDriveView,
   type CommandResult,
   type CruiseView,
@@ -35,6 +36,10 @@ export interface DriveSnapshot {
   shift: { from: number; to: number; elapsedS: number; durationS: number } | null;
   /** CVT: the step-shift program is selecting simulated steps. */
   cvtStepping: boolean;
+  /** Gear selector in N: nothing drives the wheels and the engine revs freely. */
+  neutral: boolean;
+  /** Drive selected from N near standstill, waiting for the revs to drop before it engages. */
+  engagingDrive: boolean;
   boostBar: number;
   throttle: number;
   brake: number;
@@ -89,7 +94,7 @@ export type InputSource = 'pointer' | 'key' | 'pad';
  * refused then, this reports it (the immediate return value was provisional).
  */
 export interface LateRefusal {
-  action: 'autoDrive' | 'shift' | 'boost' | 'lane' | 'cruise' | 'traffic';
+  action: 'autoDrive' | 'shift' | 'boost' | 'lane' | 'cruise' | 'traffic' | 'neutral';
   message?: string;
 }
 
@@ -106,6 +111,8 @@ function snapshotOf(loop: LiveDriveLoop): DriveSnapshot {
     shifting: s.shift !== null,
     shift: s.shift ? { from: s.shift.from, to: s.shift.to, elapsedS: s.shift.elapsed, durationS: s.shift.duration } : null,
     cvtStepping: s.cvtStepping,
+    neutral: sim.neutral,
+    engagingDrive: sim.engagingDrive,
     boostBar: sim.boostBar,
     throttle: loop.applied.throttle,
     brake: loop.applied.brake,
@@ -360,19 +367,27 @@ export function useDriveSimulation(
    * traffic, so there is something to follow. Returns the new state, or
    * 'refused' while the driver is braking ('queued' while catching up).
    */
-  const toggleAutoDrive = useCallback((): 'on' | 'off' | 'refused' | 'queued' =>
-    timed((): 'on' | 'off' | 'refused' | 'queued' => {
+  const toggleAutoDrive = useCallback((): 'on' | 'off' | 'refused' | 'neutral' | 'queued' =>
+    timed((): 'on' | 'off' | 'refused' | 'neutral' | 'queued' => {
       const l = loopRef.current!;
       if (l.autoDriveEngaged) {
         l.disengage('switch');
         return 'off';
       }
+      // Nothing can drive in neutral: Auto Drive needs a drive position first.
+      if (l.sim.neutral) return 'neutral';
       if (l.engage()) {
         if (l.trafficSetting.mode === 'off') l.setTraffic('sparse');
         return 'on';
       }
       return 'refused';
-    }, 'queued', (r) => (r === 'refused' ? { action: 'autoDrive' } : null)), [timed]);
+    }, 'queued', (r) => (r === 'refused' ? { action: 'autoDrive' } : r === 'neutral' ? { action: 'autoDrive', message: NEUTRAL_REFUSAL } : null)), [timed]);
+
+  /** Gear selector N on or off (any speed), at its logical time. */
+  const setNeutral = useCallback(
+    (on: boolean): CommandResult => timed(() => loopRef.current!.setNeutral(on), { ok: true }, (r) => (r.ok ? null : { action: 'neutral', message: r.message })),
+    [timed],
+  );
 
   const command = useCallback(
     (run: (l: LiveDriveLoop) => CommandResult | void, action: LateRefusal['action'] = 'traffic'): CommandResult =>
@@ -421,5 +436,5 @@ export function useDriveSimulation(
     command((l) => l.sim.setVirtualShift(virtualShift));
   }, [virtualShift, command]);
 
-  return { snapshot, setPedal, releaseInputs, shift, boost, reset, runSamples, setAutoDrive, toggleAutoDrive, setTraffic, setSeed, setRoad, changeLane, cruise };
+  return { snapshot, setPedal, releaseInputs, shift, boost, reset, runSamples, setAutoDrive, toggleAutoDrive, setNeutral, setTraffic, setSeed, setRoad, changeLane, cruise };
 }

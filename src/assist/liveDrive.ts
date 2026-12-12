@@ -17,6 +17,8 @@ export const BRAKE_CANCEL = 0.05;
 /** Driver throttle above this, and at least the automatic request, overrides automatic braking. */
 export const THROTTLE_OVERRIDE = 0.05;
 export const DEFAULT_TRAFFIC_SEED = 1;
+/** Why Auto Drive, SET and RESUME are refused in neutral. */
+export const NEUTRAL_REFUSAL = 'In neutral: select drive (N) first';
 /** Player lane change: time to move one lane across, s. */
 export const PLAYER_LANE_CHANGE_S = 2.5;
 /** Cruise: lowest speed SET accepts, step of + and −, and the highest stored speed, km/h. */
@@ -24,7 +26,7 @@ export const CRUISE_MIN_KMH = 20;
 export const CRUISE_STEP_KMH = 1;
 export const CRUISE_MAX_KMH = 400;
 
-export type DisengageReason = 'switch' | 'brake' | 'reset' | 'vehicle' | 'focus';
+export type DisengageReason = 'switch' | 'brake' | 'reset' | 'vehicle' | 'focus' | 'neutral';
 
 export interface DriverInput {
   throttle: number;
@@ -225,10 +227,10 @@ export class LiveDriveLoop {
     this.driver = { ...driver };
   }
 
-  /** Turn Auto Drive on. Refused (false) while the driver is braking. An active cruise speed becomes its cap. */
+  /** Turn Auto Drive on. Refused (false) while the driver is braking or in neutral. An active cruise speed becomes its cap. */
   engage(): boolean {
     if (this.engaged) return true;
-    if (this.driver.brake > BRAKE_CANCEL) return false;
+    if (this.driver.brake > BRAKE_CANCEL || this.sim.neutral) return false;
     if (!this.automated) this.controller.engage(this.applied.throttle);
     this.engaged = true;
     this.lastDisengage = null;
@@ -280,6 +282,7 @@ export class LiveDriveLoop {
   /** SET: store the current road speed and hold it (or cap Auto Drive with it). */
   cruiseSet(): CommandResult {
     if (this.driver.brake > BRAKE_CANCEL) return { ok: false, message: 'Release the brake to set a speed' };
+    if (this.sim.neutral) return { ok: false, message: NEUTRAL_REFUSAL };
     const kmh = msToKmh(this.sim.state.speed);
     if (kmh < CRUISE_MIN_KMH) return { ok: false, message: `Drive above ${CRUISE_MIN_KMH} km/h to set a speed` };
     this.cruiseKmh = Math.round(kmh);
@@ -306,6 +309,7 @@ export class LiveDriveLoop {
   cruiseResume(): CommandResult {
     if (this.cruiseKmh === null) return { ok: false, message: 'No set speed stored yet — use SET' };
     if (this.driver.brake > BRAKE_CANCEL) return { ok: false, message: 'Release the brake to resume' };
+    if (this.sim.neutral) return { ok: false, message: NEUTRAL_REFUSAL };
     this.activateCruise();
     return { ok: true };
   }
@@ -401,6 +405,16 @@ export class LiveDriveLoop {
     this.traffic?.setRoad(this.road);
   }
 
+  /**
+   * Gear selector N on or off, at any speed. Selecting N cancels Auto Drive and cruise (the set speed stays stored);
+   * leaving it can be refused near standstill while the accelerator is pressed (see VehicleSimulator.setNeutral).
+   */
+  setNeutral(on: boolean): CommandResult {
+    if (on) this.disengage('neutral');
+    const r = this.sim.setNeutral(on);
+    return r.ok ? { ok: true } : { ok: false, message: r.reason };
+  }
+
   /** Back to a standing start in the starting lane: Auto Drive and cruise off, set speed cleared, traffic restarted from its seed and settings. */
   reset(): void {
     this.disengage('reset');
@@ -441,6 +455,8 @@ export class LiveDriveLoop {
     let wantBrake = driver.brake;
     // The driver's brake has priority: it cancels Auto Drive and cruise in the same step.
     if (this.automated && driver.brake > BRAKE_CANCEL) this.disengage('brake');
+    // Nothing can drive the car in neutral.
+    if (this.automated && sim.neutral) this.disengage('neutral');
     if (this.automated) {
       const cmd = this.controller.update(
         FIXED_DT,

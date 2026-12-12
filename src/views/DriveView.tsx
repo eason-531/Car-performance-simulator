@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { PowertrainSound, SoundButton } from '../audio/PowertrainAudio';
 import { fmtGapS, policyText, resolveGap, type GapChoice } from '../assist/accGap';
 import { defaultGapFor } from '../assist/factoryAcc';
-import type { AutoDriveView, CruiseView, DisengageReason, TrafficView } from '../assist/liveDrive';
+import { NEUTRAL_REFUSAL, type AutoDriveView, type CruiseView, type DisengageReason, type TrafficView } from '../assist/liveDrive';
 import { Cluster, type ClusterData, type ClusterLight } from '../components/cluster/Cluster';
 import { AssistBar, AutoDriveToggle, CruisePanel, LaneButton } from '../components/DriveAssist';
 import { GapSelector } from '../components/GapSelector';
@@ -58,7 +58,7 @@ export function DriveView() {
   const driveMode = app.settings.driveMode;
   // Traffic, seed and road start as last chosen (saved with the settings).
   const [initialTraffic] = useState(() => app.settings.liveTraffic);
-  const { snapshot: s, setPedal, releaseInputs, shift, boost, reset, runSamples, toggleAutoDrive, setTraffic, setSeed, setRoad, changeLane, cruise } = useDriveSimulation(vehicle, mode, virtual, onLate, gap.policy, driveMode, initialTraffic);
+  const { snapshot: s, setPedal, releaseInputs, shift, boost, reset, runSamples, toggleAutoDrive, setNeutral, setTraffic, setSeed, setRoad, changeLane, cruise } = useDriveSimulation(vehicle, mode, virtual, onLate, gap.policy, driveMode, initialTraffic);
   // Remember every traffic, seed or road change (also Auto Drive's switch from no traffic to Sparse).
   const { mode: trafficMode, seed: trafficSeed, road: trafficRoad } = s.traffic;
   const savedTraffic = app.settings.liveTraffic;
@@ -89,14 +89,37 @@ export function DriveView() {
   }, []);
   useEffect(() => {
     lateRef.current = (r) => {
-      if (r.action === 'autoDrive') showFlash('Release the brake to start Auto Drive');
-      else if (r.message) showFlash(r.message);
+      if (r.message) showFlash(r.message);
+      else if (r.action === 'autoDrive') showFlash('Release the brake to start Auto Drive');
     };
   });
 
   const toggleAuto = useCallback(() => {
-    if (toggleAutoDrive() === 'refused') showFlash('Release the brake to start Auto Drive');
+    const r = toggleAutoDrive();
+    if (r === 'refused') showFlash('Release the brake to start Auto Drive');
+    else if (r === 'neutral') showFlash(NEUTRAL_REFUSAL);
   }, [toggleAutoDrive, showFlash]);
+
+  // Gear selector N, at any speed: the engine is free to rev (the pedal asks for engine speed) and the car coasts.
+  const neutralRef = useRef(s.neutral);
+  useEffect(() => {
+    neutralRef.current = s.neutral;
+  });
+  const toggleNeutral = useCallback(
+    (on: boolean = !neutralRef.current) => {
+      const r = setNeutral(on);
+      if (!r.ok && r.message) showFlash(r.message);
+    },
+    [setNeutral, showFlash],
+  );
+  /** Auto or Manual chosen: also leaves N (the selector moves to D or M). */
+  const chooseMode = useCallback(
+    (m: 'auto' | 'manual') => {
+      app.setShiftMode(m);
+      if (neutralRef.current) toggleNeutral(false);
+    },
+    [app, toggleNeutral],
+  );
   const lane = useCallback(
     (dir: -1 | 1) => {
       const r = changeLane(dir);
@@ -123,6 +146,10 @@ export function DriveView() {
         showFlash(NO_STEPS);
         return;
       }
+      if (neutralRef.current) {
+        showFlash(NEUTRAL_REFUSAL);
+        return;
+      }
       if (mode !== 'manual') {
         app.setShiftMode('manual');
       }
@@ -145,8 +172,9 @@ export function DriveView() {
       else if (a === 'shiftDown') doShift(-1);
       else if (a === 'shiftMode') {
         if (continuous) showFlash(NO_STEPS);
-        else app.setShiftMode(mode === 'auto' ? 'manual' : 'auto');
-      } else if (a === 'reset') reset();
+        else chooseMode(mode === 'auto' ? 'manual' : 'auto');
+      } else if (a === 'neutral') toggleNeutral();
+      else if (a === 'reset') reset();
       else if (a === 'autoDrive') toggleAuto();
       else if (a === 'laneLeft') lane(-1);
       else if (a === 'laneRight') lane(1);
@@ -157,7 +185,7 @@ export function DriveView() {
       else if (a === 'cruiseDown') cruiseAction('down');
       else if (a === 'boost') pressBoost();
     },
-    [doShift, continuous, showFlash, app, mode, reset, toggleAuto, lane, cruiseAction, pressBoost],
+    [doShift, continuous, showFlash, chooseMode, mode, toggleNeutral, reset, toggleAuto, lane, cruiseAction, pressBoost],
   );
   const performRef = useRef(perform);
   useEffect(() => {
@@ -316,12 +344,12 @@ export function DriveView() {
     aux: auxScale,
     gear: {
       // S: the automatic in Sport (cars with gears; an electric or continuous drive shows its own state).
-      mode: ev && !virtual ? 'EV' : continuous ? 'e-CVT' : mode === 'auto' ? (driveMode === 'sport' && !vehicle.transmission.cvt ? 'S' : 'D') : 'M',
+      mode: s.neutral ? (s.engagingDrive ? 'N→D' : 'N') : ev && !virtual ? 'EV' : continuous ? 'e-CVT' : mode === 'auto' ? (driveMode === 'sport' && !vehicle.transmission.cvt ? 'S' : 'D') : 'M',
       // A continuous e-CVT or a single-speed drive has no step to show: the selector position instead.
-      value: continuous || singleSpeed ? 'D' : String(s.gear),
+      value: s.neutral ? 'N' : continuous || singleSpeed ? 'D' : String(s.gear),
       shifting: s.shifting,
     },
-    shift: noSteps ? null : { rpm: s.rpm, shiftRpm },
+    shift: noSteps || s.neutral ? null : { rpm: s.rpm, shiftRpm },
     lights,
     assist: clusterAssist(auto, s.cruise, status.tone),
     set: {
@@ -390,13 +418,23 @@ export function DriveView() {
             <Segmented
               ariaLabel="Gear-shift mode"
               value={mode}
-              onChange={app.setShiftMode}
+              onChange={chooseMode}
               options={[
                 { value: 'auto', label: 'Auto' },
                 { value: 'manual', label: 'Manual' },
               ]}
             />
           )}
+          <button
+            type="button"
+            className={`btn btn--secondary neutral-btn ${s.neutral ? 'is-active' : ''}`}
+            aria-pressed={s.neutral}
+            aria-label={s.neutral ? (s.engagingDrive ? 'Neutral: drive engages when the revs drop' : 'Neutral on: select drive') : 'Neutral'}
+            title="Neutral (G): at any speed the car coasts and the accelerator revs the engine freely, up to the rev limiter. Press again, or choose Auto or Manual, to drive."
+            onClick={() => toggleNeutral()}
+          >
+            N
+          </button>
           {/* One drive mode for every car (saved): for now it changes how the automatic picks gears. */}
           <div className="drive__mode" title="Drive mode for every car. Normal: the automatic runs in the highest gear that holds a steady speed with power in reserve (economy). Sport: it holds lower gears and higher revs. Full throttle and kickdown are the same in both.">
             <Segmented
@@ -457,7 +495,7 @@ export function DriveView() {
             {!noSteps && <Paddle direction={-1} onShift={doShift} label="Shift down" title="Shift down (Q or ←)" />}
             {singleSpeed && boostControl && <span aria-hidden="true" />}
             <div className="paddles__gear">
-              <span className="paddles__gear-label">{singleSpeed ? 'Single-speed' : continuous ? 'Continuous e-CVT' : mode === 'auto' ? 'Automatic' : 'Manual'}</span>
+              <span className="paddles__gear-label">{s.neutral ? (s.engagingDrive ? 'Engaging drive…' : 'Neutral') : singleSpeed ? 'Single-speed' : continuous ? 'Continuous e-CVT' : mode === 'auto' ? 'Automatic' : 'Manual'}</span>
               <span className="paddles__tune" title="Change in Tuning">{describeTuning(spec, app.tuningFor(spec.id))}</span>
               {continuous ? (
                 <>
@@ -467,6 +505,10 @@ export function DriveView() {
                   </span>
                   <span className="paddles__tune" title={POWER_SPLIT_NOTE}>Power split ≈ CVT model</span>
                 </>
+              ) : s.neutral ? (
+                <span className="paddles__gear-value" aria-label="Gear: neutral">
+                  N
+                </span>
               ) : (
                 <span className="paddles__gear-value">
                   {s.gear}
@@ -529,6 +571,7 @@ const CANCEL_TEXT: Record<DisengageReason, string> = {
   focus: 'Off — the app lost focus',
   reset: 'Off — car reset',
   vehicle: 'Off — car changed',
+  neutral: 'Off — neutral selected',
 };
 
 const LEVEL_TEXT: Record<string, string> = { 'very-sparse': 'very sparse', sparse: 'sparse', mid: 'mid', heavy: 'heavy', jam: 'congestion' };
@@ -586,7 +629,7 @@ function autoDriveStatus(a: AutoDriveView, c: CruiseView, t: TrafficView): { ton
 }
 
 const MODE_SHORT: Record<AutoDriveView['mode'], string> = { off: 'off', accelerating: 'accelerating', following: 'following', cruising: 'holding speed', braking: 'braking', stopped: 'holding' };
-const CANCEL_SHORT: Record<DisengageReason, string> = { brake: 'brake', switch: 'switched off', focus: 'focus lost', reset: 'reset', vehicle: 'car changed' };
+const CANCEL_SHORT: Record<DisengageReason, string> = { brake: 'brake', switch: 'switched off', focus: 'focus lost', reset: 'reset', vehicle: 'car changed', neutral: 'neutral' };
 
 /** Short assist status for the cluster (the full text stays in the row under the road). */
 function clusterAssist(a: AutoDriveView, c: CruiseView, tone: 'off' | 'good' | 'warning' | 'critical'): ClusterData['assist'] {

@@ -24,8 +24,9 @@ Every item is saved the moment it changes (there is no save button) and restored
 | Dyno cars, crank or wheel, stock baseline, table view | Dyno | `settings.dyno` |
 | Saved results | Tests, Drag Race, Live Drive | `cps:v1:results` (newest 100) |
 
-Not remembered on purpose: N e-Shift (off at every start, as in the car), the Live Drive session itself (speed,
-lane, Auto Drive and cruise state), and catalog filters.
+Not remembered on purpose: N e-Shift (off at every start, as in the car), neutral (every drive starts in drive), the
+Live Drive session itself (speed, lane, Auto Drive and cruise state), and catalog filters. The key for neutral is a
+binding like any other (default `G`) and is remembered with them.
 
 The Controls page's **Profile** tab lists all of the above as currently saved, exports it as one file and restores
 it from one (with a confirmation that says what will be replaced).

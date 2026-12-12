@@ -15,6 +15,28 @@ export interface ShiftRequestResult {
 const MIN_ENGINE_RPM = 300;
 
 /**
+ * Neutral (Live Drive's N): the pedal asks for an engine speed, idle at rest to just past the rev limiter with the
+ * pedal floored (so a held pedal bounces on the limiter), on a curve: pedal^NEUTRAL_PEDAL_EXP of the span.
+ */
+const NEUTRAL_PEDAL_EXP = 1.2;
+/** The governor opens the throttle by this share per rpm below the asked-for speed (full throttle 1,200 rpm below). */
+const NEUTRAL_GOVERNOR_RPM = 1200;
+/** At or above this pedal there is no governor: wide open throttle against the rev limiter. */
+const NEUTRAL_FLOORED = 0.98;
+/**
+ * Below this road speed, drive selected from N waits for the engine to come back near idle (with the throttle held
+ * closed meanwhile, whatever the pedal), so a revved engine is never dropped into gear, m/s.
+ */
+export const NEUTRAL_ENGAGE_GUARD_MS = 2;
+/** …within this much of idle, rpm. */
+export const NEUTRAL_ENGAGE_RPM_ABOVE_IDLE = 800;
+
+/** Engine speed the pedal asks for in neutral. */
+export function neutralTargetRpm(idleRpm: number, revLimitRpm: number, pedal: number): number {
+  return idleRpm + (revLimitRpm + 300 - idleRpm) * clamp(pedal, 0, 1) ** NEUTRAL_PEDAL_EXP;
+}
+
+/**
  * Manual / single-clutch shift envelope: drive torque ramps out over the first
  * 12 % of the shift as the clutch opens, is zero while it is open, and ramps
  * back in over the last 20 % as it re-engages.
@@ -114,6 +136,10 @@ export class VehicleSimulator {
   private cvtCommanded = false;
   /** How long the automatic has been asking for a part-throttle downshift without making it, s. */
   private downAskS = 0;
+  /** Gear selector in N (Live Drive): nothing drives the wheels; the engine revs freely. */
+  private neutralOn = false;
+  /** Drive was selected from N near standstill with the engine still revving: engaged once it is back near idle. */
+  private driveWanted = false;
 
   constructor(vehicle: SimVehicle, shiftMode: ShiftMode = 'auto') {
     this.vehicle = vehicle;
@@ -124,10 +150,75 @@ export class VehicleSimulator {
   reset(): void {
     this.state = initialState(this.vehicle);
     this.downAskS = 0;
+    this.neutralOn = false;
+    this.driveWanted = false;
     this.virtualSuspended = false;
     this.cvtCommanded = false;
     this.launchRearm = false;
     if (this.virtualOn) this.state.engineRpm = this.vehicle.electric!.virtualShift!.idleRpm;
+  }
+
+  /** Gear selector in N: the engine (or motors) do not drive the wheels; the car coasts and the engine revs freely. */
+  get neutral(): boolean {
+    return this.neutralOn;
+  }
+
+  /** Drive selected from N and waiting for the engine to come back towards idle (near standstill). */
+  get engagingDrive(): boolean {
+    return this.driveWanted;
+  }
+
+  /**
+   * Select N or leave it (to D or M, as `shiftMode` says), at any speed. Leaving it picks the gear for the road
+   * speed and lets the converter or clutch take up the difference in speed. Near standstill a revved engine is
+   * never dropped into gear (as an automatic's TCU and Toyota's Drive-Start Control prevent): drive is engaged once
+   * the engine is back within 800 rpm of idle, and until then the throttle stays closed whatever the pedal does,
+   * so the revs come straight down. Never refused.
+   */
+  setNeutral(on: boolean): ShiftRequestResult {
+    const s = this.state;
+    if (on) {
+      this.driveWanted = false;
+      if (this.neutralOn) return { ok: true };
+      this.neutralOn = true;
+      s.shift = null;
+      s.clutchOpen = false;
+      if (!this.vehicle.electric) s.coupling = 'slipping';
+      return { ok: true };
+    }
+    if (!this.neutralOn) return { ok: true };
+    this.driveWanted = true;
+    this.tryLeaveNeutral();
+    return { ok: true };
+  }
+
+  /** Complete a pending selection of drive when it is safe (see `setNeutral`). */
+  private tryLeaveNeutral(): void {
+    const s = this.state;
+    const v = this.vehicle;
+    if (!this.driveWanted) return;
+    if (s.speed < NEUTRAL_ENGAGE_GUARD_MS && !v.electric && s.engineRpm > v.engine.idleRpm + NEUTRAL_ENGAGE_RPM_ABOVE_IDLE) return;
+    this.driveWanted = false;
+    this.neutralOn = false;
+    s.shift = null;
+    s.timeSinceShift = 0;
+    this.downAskS = 0;
+    if (!v.electric || this.virtualActive) s.gear = this.gearForSpeed();
+    if (!v.electric) {
+      s.coupling = 'slipping';
+      s.clutchEngage = v.transmission.launchClutch?.driverEngageS ? 0 : 1;
+    }
+  }
+
+  /** Gear to take from neutral at the current road speed: the lowest that keeps the engine clear of its upshift point. */
+  private gearForSpeed(): number {
+    const s = this.state;
+    if (s.speed < 0.8) return 1;
+    const gb = this.gearbox;
+    const n = gb.overallRatios.length;
+    let g = 1;
+    while (g < n && this.inputRpmInGear(g) > 0.85 * gb.wotUpshiftRpm[g - 1]) g++;
+    return g;
   }
 
   /** Whether an electric car's simulated stepped gearbox (e.g. N e-Shift) is switched on. */
@@ -202,6 +293,7 @@ export class VehicleSimulator {
   /** Manual paddle request. Downshifts are refused if they would over-rev the engine. */
   requestShift(direction: 1 | -1): ShiftRequestResult {
     const s = this.state;
+    if (this.neutralOn) return { ok: false, reason: 'In neutral: select drive (N) first' };
     if (s.shift) return { ok: false, reason: 'Shift in progress' };
     const cvt = this.vehicle.transmission.cvt;
     if (cvt && !this.virtualActive && cvt.simulatedSteps === false) return { ok: false, reason: 'Continuous e-CVT: no gears to select' };
@@ -293,6 +385,7 @@ export class VehicleSimulator {
   }
 
   step(dt: number, input: DriverInput): void {
+    if (this.driveWanted) this.tryLeaveNeutral();
     if (this.vehicle.electric) {
       this.stepElectric(dt, input);
       return;
@@ -305,12 +398,16 @@ export class VehicleSimulator {
     const throttleCmd = clamp(input.throttle, 0, 1);
     const brake = clamp(input.brake, 0, 1);
     const wheelOmega = s.speed / r;
+    const neutral = this.neutralOn;
 
-    // 1. Gearbox decisions (a CVT runs its own ratio control) ----------------
+    // 1. Gearbox decisions (a CVT runs its own ratio control; in neutral the gearbox waits) --------------
     let ratio: number;
     let torqueFactor = 1;
     if (tr.cvt) {
-      ratio = this.stepCvtRatio(dt, throttleCmd, brake, wheelOmega);
+      ratio = this.stepCvtRatio(dt, neutral ? 0 : throttleCmd, brake, wheelOmega);
+    } else if (neutral) {
+      s.timeSinceShift += dt;
+      ratio = tr.overallRatios[s.gear - 1];
     } else {
     s.timeSinceShift += dt;
     if (!s.shift) {
@@ -365,18 +462,24 @@ export class VehicleSimulator {
     // 3. Throttle processing -----------------------------------------------
     let throttle = throttleCmd;
     s.speedLimited = false;
-    if (v.speedLimitMs !== null) {
+    if (neutral) {
+      // The pedal asks for an engine speed (a rev governor); floored, it holds the engine on the limiter. While drive
+      // waits to engage, the throttle stays closed so the revs come down.
+      const target = neutralTargetRpm(e.idleRpm, e.revLimitRpm, this.driveWanted ? 0 : throttleCmd);
+      // Floored, the throttle stays wide open and the limiter alone holds the engine (it bounces, loud, as a real one).
+      throttle = this.driveWanted ? 0 : throttleCmd >= NEUTRAL_FLOORED ? throttleCmd : Math.min(throttleCmd, clamp((target - s.engineRpm) / NEUTRAL_GOVERNOR_RPM, 0, 1));
+    } else if (v.speedLimitMs !== null) {
       const allowed = clamp((v.speedLimitMs - s.speed) / 0.4, 0, 1);
       if (throttle > allowed) {
         throttle = allowed;
         s.speedLimited = true;
       }
     }
-    // The driver's demand for hybrid motors (after the speed limiter, before idle control).
-    const motorDemand = throttle;
+    // The driver's demand for hybrid motors (after the speed limiter, before idle control); none in neutral.
+    const motorDemand = neutral ? 0 : throttle;
     const stationaryHold = s.speed < 0.3 && brake > 0.2;
     const manual = tr.type === 'manual';
-    if (manual && stationaryHold && s.coupling === 'slipping') {
+    if (manual && stationaryHold && s.coupling === 'slipping' && !neutral) {
       // Clutch pedal down on the brake: the driver holds the revs at the launch rpm.
       const holdRpm = lerp(e.idleRpm, tr.launchClutch!.brakeHoldRpmLimit, throttleCmd);
       throttle = Math.min(throttle, clamp((holdRpm - s.engineRpm) / 300, 0, 1));
@@ -409,7 +512,13 @@ export class VehicleSimulator {
     let inputTorque: number;
     let engineCoupled = false;
 
-    if (tr.torqueConverter) {
+    if (neutral) {
+      // Nothing to drive: the engine's torque only spins its own inertia (a converter's drag in N is neglected).
+      s.coupling = 'slipping';
+      const nextOmega = engineOmega + (engineT / e.inertiaKgM2) * dt;
+      s.engineRpm = Math.max(MIN_ENGINE_RPM, radSToRpm(nextOmega));
+      inputTorque = 0;
+    } else if (tr.torqueConverter) {
       const tc = tr.torqueConverter;
       if (s.coupling === 'slipping') {
         const sr = inputOmega / Math.max(engineOmega, 1);
@@ -636,6 +745,16 @@ export class VehicleSimulator {
       if (this.virtualOn) this.selectGearbox();
     }
     const vs = this.virtualActive ? el.virtualShift : null;
+    if (this.neutralOn) {
+      // N: the motors neither drive nor regenerate; the car coasts.
+      s.timeSinceShift += dt;
+      this.driveElectric(dt, input, 0, brake, s.gear, undefined, 1);
+      const primary = this.lastElectric!.motors.find((mo) => mo.axle === 'rear') ?? this.lastElectric!.motors[0];
+      s.engineRpm = vs ? vs.idleRpm : primary.rpm;
+      s.fuelCut = false;
+      s.fuelCutTime = 0;
+      return;
+    }
     if (vs) {
       this.stepVirtualShift(dt, input, vs);
       return;
@@ -792,8 +911,8 @@ export class VehicleSimulator {
     let front = Math.min(out.front, mu * loads.front);
     let rear = Math.min(out.rear, mu * loads.rear);
     s.tractionLimited = (front < out.front - 1e-6 || rear < out.rear - 1e-6) && !stationaryHold;
-    // Creep off the brake at a walking pace, from whichever axle is driven.
-    if (el.creep && throttleCmd < 0.02 && brake < 0.05 && s.speed < 2) {
+    // Creep off the brake at a walking pace, from whichever axle is driven (not in neutral).
+    if (el.creep && !this.neutralOn && throttleCmd < 0.02 && brake < 0.05 && s.speed < 2) {
       const creepN = v.massKg * 0.6 * (1 - s.speed / 2);
       if (el.motors.some((m) => m.axle === 'rear')) rear += creepN;
       else front += creepN;

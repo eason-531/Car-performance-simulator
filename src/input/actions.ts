@@ -8,6 +8,7 @@ export type DigitalAction =
   | 'shiftUp'
   | 'shiftDown'
   | 'shiftMode'
+  | 'neutral'
   | 'laneLeft'
   | 'laneRight'
   | 'autoDrive'
@@ -39,6 +40,7 @@ export const ACTIONS: readonly ActionDef[] = [
   { id: 'shiftUp', label: 'Shift up', group: 'Gears', kind: 'press' },
   { id: 'shiftDown', label: 'Shift down', group: 'Gears', kind: 'press' },
   { id: 'shiftMode', label: 'Automatic / manual', group: 'Gears', kind: 'press' },
+  { id: 'neutral', label: 'Neutral (N) on / off', group: 'Gears', kind: 'press', hint: 'At any speed: coast with the engine free to rev; again to drive' },
   { id: 'laneLeft', label: 'Change lane left', group: 'Lanes', kind: 'press' },
   { id: 'laneRight', label: 'Change lane right', group: 'Lanes', kind: 'press' },
   { id: 'autoDrive', label: 'Auto Drive on / off', group: 'Assists', kind: 'press' },
