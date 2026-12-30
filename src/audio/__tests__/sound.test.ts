@@ -224,12 +224,18 @@ describe('owner cars: downshifts and shift handoff', () => {
     const light = renderScenario(lexusIs200t2016Tw, 'light-downshift');
     const kick = renderScenario(lexusIs200t2016Tw, 'kickdown');
     const ls = shiftAt(light.sc, (s) => s.to < s.from && s.t >= 1);
-    const ks = shiftAt(kick.sc, (s) => s.to < s.from && s.throttle > 0.9);
-    const lightL = lufs(light.audio, ls.t, ls.t + 0.8);
-    const kickL = lufs(kick.audio, ks.t, ks.t + 0.8);
+    // Kickdown: a downshift with the pedal past the kickdown threshold (0.85).
+    const ks = shiftAt(kick.sc, (s) => s.to < s.from && s.throttle >= 0.85);
+    // Each event by the pull it leads to: the 0.8 s after its shift completes. The automatic now makes one
+    // clean kickdown when the pedal is floored from a cruise (it used to take a light-pedal downshift on the way
+    // down and the kickdown 0.45 s later, with boost already built); from an economy cruise the turbo spools
+    // during the kickdown itself, so its first moments are not yet the full-load sound.
+    const pull = (x: { t: number; durationS: number }) => [x.t + x.durationS, x.t + x.durationS + 0.8] as const;
+    const lightL = lufs(light.audio, ...pull(ls));
+    const kickL = lufs(kick.audio, ...pull(ks));
     expect(kickL - lightL).toBeGreaterThan(5);
-    const brightLight = bandShareDb(slice(mono(light.audio), ls.t, ls.t + 0.8), 1000, 4000);
-    const brightKick = bandShareDb(slice(mono(kick.audio), ks.t, ks.t + 0.8), 1000, 4000);
+    const brightLight = bandShareDb(slice(mono(light.audio), ...pull(ls)), 1000, 4000);
+    const brightKick = bandShareDb(slice(mono(kick.audio), ...pull(ks)), 1000, 4000);
     expect(brightKick - brightLight).toBeGreaterThan(4);
     // The light-pedal downshift stays smooth through the converter: no dip, no surge in the shift itself.
     const env = envelopeDb(slice(mono(light.audio), ls.t - 0.2, ls.t + ls.durationS + 0.3), 0.02);

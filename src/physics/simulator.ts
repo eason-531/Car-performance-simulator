@@ -1,8 +1,8 @@
 import { ATMOSPHERE_BAR, FIXED_DT, GRAVITY, MAX_BRAKE_G, TRACTION_CONTROL_EFFICIENCY } from './constants';
-import { engineTorque, idleThrottle, stepManifold } from './engine';
+import { engineTorque, frictionTorque, idleThrottle, stepManifold } from './engine';
 import { electricOutput } from './electric';
 import { aeroDragN, axleLoads, axleTractionForce, rollingResistanceN, tractionLimitN } from './forces';
-import { autoShiftTarget, manualStallProtection, type ShiftContext } from './gearbox';
+import { DOWNSHIFT_CONFIRM_S, autoShiftTarget, ecoFloorRpm, manualStallProtection, type DriveMode, type ShiftContext } from './gearbox';
 import { torqueConverterTorques } from './torqueConverter';
 import type { DriverInput, ShiftMode, SimBoost, SimElectric, SimState, SimVehicle } from './types';
 import { clamp, lerp, radSToRpm, rpmToRadS, smoothstep } from './units';
@@ -85,9 +85,16 @@ export function initialState(vehicle: SimVehicle): SimState {
  *  6. wheel force, traction limit with weight transfer
  *  7. resistances (aero, rolling, brakes) and semi-implicit Euler integration
  */
+/** Two-speed electric axle in Normal: a pedal at least this deep (below the change speed) asks for first gear. */
+const TWO_SPEED_FIRST_PEDAL = 0.8;
+/** …and below this pedal (held a second) it returns to second. */
+const TWO_SPEED_SECOND_PEDAL = 0.45;
+
 export class VehicleSimulator {
   readonly vehicle: SimVehicle;
   shiftMode: ShiftMode;
+  /** Global drive mode: Normal (economy gear choice) or Sport (holds gears). Full throttle is the same in both. */
+  driveMode: DriveMode = 'normal';
   state: SimState;
 
   private virtualOn = false;
@@ -105,6 +112,8 @@ export class VehicleSimulator {
    * from the step nearest the actual ratio.
    */
   private cvtCommanded = false;
+  /** How long the automatic has been asking for a part-throttle downshift without making it, s. */
+  private downAskS = 0;
 
   constructor(vehicle: SimVehicle, shiftMode: ShiftMode = 'auto') {
     this.vehicle = vehicle;
@@ -114,6 +123,7 @@ export class VehicleSimulator {
 
   reset(): void {
     this.state = initialState(this.vehicle);
+    this.downAskS = 0;
     this.virtualSuspended = false;
     this.cvtCommanded = false;
     this.launchRearm = false;
@@ -252,6 +262,17 @@ export class VehicleSimulator {
     }
   }
 
+  /** A part-throttle downshift is made once it has been asked for steadily (see DOWNSHIFT_CONFIRM_S). */
+  private confirmDownshift(target: number | null, throttle: number, dt: number): number | null {
+    const s = this.state;
+    if (target !== null && target < s.gear && throttle >= 0.1 && throttle < 0.85) {
+      this.downAskS += dt;
+      return this.downAskS >= DOWNSHIFT_CONFIRM_S[this.driveMode] ? target : null;
+    }
+    this.downAskS = 0;
+    return target;
+  }
+
   private startShift(target: number): void {
     const s = this.state;
     const t = this.gearbox;
@@ -262,6 +283,7 @@ export class VehicleSimulator {
     s.shift = { from: s.gear, to: target, elapsed: 0, duration: base * (1 + 0.15 * (steps - 1)) };
     s.gear = target;
     s.timeSinceShift = 0;
+    this.downAskS = 0;
   }
 
   /** Run whole fixed steps covering `seconds`. */
@@ -295,14 +317,29 @@ export class VehicleSimulator {
       if (s.speed < 0.8 && s.gear !== 1) {
         s.gear = 1; // come to rest in first
       } else {
+        const inputRpmNow = radSToRpm(wheelOmega * tr.overallRatios[s.gear - 1]);
+        const gearNow = s.gear;
         const ctx: ShiftContext = {
-          gear: s.gear,
-          inputRpm: radSToRpm(wheelOmega * tr.overallRatios[s.gear - 1]),
+          gear: gearNow,
+          inputRpm: inputRpmNow,
           throttle: throttleCmd,
           timeSinceShift: s.timeSinceShift,
           idleRpm: e.idleRpm,
+          mode: this.driveMode,
+          brake,
+          floorRpm: ecoFloorRpm(e.idleRpm),
+          // The engine torque this pedal asks for now (steady state: the pedal is a torque request), carried to
+          // another gear at the same wheel torque, as a pedal there.
+          loadIn: (g) => {
+            const f0 = frictionTorque(e, inputRpmNow);
+            const torqueNow = f0 + throttleCmd * (e.torque.at(inputRpmNow) - f0);
+            const rpm = (inputRpmNow * tr.overallRatios[g - 1]) / tr.overallRatios[gearNow - 1];
+            const need = (torqueNow * tr.overallRatios[gearNow - 1]) / tr.overallRatios[g - 1];
+            const f = frictionTorque(e, rpm);
+            return clamp((need - f) / Math.max(1, e.torque.at(rpm) - f), 0, 2);
+          },
         };
-        let target = this.shiftMode === 'auto' ? autoShiftTarget(tr, ctx) : manualStallProtection(ctx);
+        let target = this.shiftMode === 'auto' ? this.confirmDownshift(autoShiftTarget(tr, ctx), throttleCmd, dt) : manualStallProtection(ctx);
         // TCU protection: if the engine has been held on the limiter (e.g. converter
         // slip in 1st), upshift rather than bounce indefinitely.
         if (this.shiftMode === 'auto' && target === null && s.fuelCutTime > 0.4 && s.gear < this.gearCount) target = s.gear + 1;
@@ -607,9 +644,16 @@ export class VehicleSimulator {
     // 1. Two-speed axle schedule (first below the published change speed).
     s.timeSinceShift += dt;
     if (!s.shift && twoSpeed && twoSpeed.upshiftMs !== null) {
-      if (s.speed < 0.8) s.gear = 1;
-      else if (s.gear === 1 && s.speed >= twoSpeed.upshiftMs && this.shiftMode === 'auto') this.startShift(2);
-      else if (s.gear === 2 && s.speed < twoSpeed.upshiftMs * 0.6 && this.shiftMode === 'auto' && throttleCmd > 0.5) this.startShift(1);
+      const up = twoSpeed.upshiftMs;
+      if (this.driveMode === 'normal' && this.shiftMode === 'auto') {
+        // Normal: second gear unless a deep pedal asks for first's thrust (Porsche: first gear is mainly used in
+        // Sport and Sport Plus; Normal uses first under a large accelerator input). Full throttle is unchanged.
+        if (s.speed < 0.8) s.gear = throttleCmd >= TWO_SPEED_FIRST_PEDAL ? 1 : 2;
+        else if (s.gear === 2 && throttleCmd >= TWO_SPEED_FIRST_PEDAL && s.speed < up * 0.6 && s.timeSinceShift > 0.4) this.startShift(1);
+        else if (s.gear === 1 && (s.speed >= up || (throttleCmd < TWO_SPEED_SECOND_PEDAL && s.timeSinceShift > 1))) this.startShift(2);
+      } else if (s.speed < 0.8) s.gear = 1;
+      else if (s.gear === 1 && s.speed >= up && this.shiftMode === 'auto') this.startShift(2);
+      else if (s.gear === 2 && s.speed < up * 0.6 && this.shiftMode === 'auto' && throttleCmd > 0.5) this.startShift(1);
     }
     let torqueFactor = 1;
     let blendTo: { gear: number; f: number } | undefined;
@@ -646,8 +690,20 @@ export class VehicleSimulator {
       if (s.speed < 0.8 && s.gear !== 1) {
         s.gear = 1;
       } else {
-        const ctx: ShiftContext = { gear: s.gear, inputRpm: this.inputRpmInGear(s.gear), throttle: throttleCmd, timeSinceShift: s.timeSinceShift, idleRpm: vs.idleRpm };
-        let target = this.shiftMode === 'auto' ? autoShiftTarget(vt, ctx) : manualStallProtection(ctx);
+        const gearNow = s.gear;
+        const ctx: ShiftContext = {
+          gear: gearNow,
+          inputRpm: this.inputRpmInGear(gearNow),
+          throttle: throttleCmd,
+          timeSinceShift: s.timeSinceShift,
+          idleRpm: vs.idleRpm,
+          mode: this.driveMode,
+          brake,
+          floorRpm: ecoFloorRpm(vs.idleRpm),
+          // The motor's torque is the same in every simulated gear: the pedal needed scales with the ratio.
+          loadIn: (g) => (throttleCmd * vt.overallRatios[gearNow - 1]) / vt.overallRatios[g - 1],
+        };
+        let target = this.shiftMode === 'auto' ? this.confirmDownshift(autoShiftTarget(vt, ctx), throttleCmd, dt) : manualStallProtection(ctx);
         if (this.shiftMode === 'auto' && target === null && s.fuelCutTime > 0.4 && s.gear < this.gearCount) target = s.gear + 1;
         if (target !== null && target !== s.gear) this.startShift(target);
       }

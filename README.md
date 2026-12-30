@@ -29,7 +29,20 @@ APIs) and is designed for iPad Safari.
   boost and launch control) and the assist status in view. Swipe the cluster
   sideways to switch (or use the small ‹ · · · · › buttons under it, also with
   the keyboard); the cluster transforms from one layout into the next while
-  the readings stay live, and the choice is remembered. The Hyundai Ioniq 5 N
+  the readings stay live, and the choice is remembered. On every layout, and
+  mid-transition, a needle or bar marker and its value fill show the same
+  value and meet exactly: the fill ends square on the needle's line (no
+  rounded end running past it), and needles turn smoothly with the value. A
+  needle never reaches its numbers (one resting on 0 km/h no longer covers the
+  "0"), and the dials, the centre display, the warning lights and long status
+  texts (set smaller, then on two lines) keep clear of each other. A change of
+  layout takes about 0.7 s. The
+  angular layout's scales turn through rounded bends so the labels either side
+  stay apart. The adaptive-cruise layout draws the road ahead in perspective on
+  a canvas each frame, from the same simulated cars as the road strip: each
+  car from its rear to its front bumper in its lane, the lead highlighted by
+  identity, distant cars fading out by distance, and a target beyond the
+  drawn road marked at its far end. The Hyundai Ioniq 5 N
   offers N e-Shift (a simulated 8-speed with a hard limiter and a shift jolt)
   as an explicit switch, off by default and never used by the tests.
   - Touch pedals: press higher for more pedal, and both pedals can be used at
@@ -42,6 +55,23 @@ APIs) and is designed for iPad Safari.
     one row under the road, and the traffic / road settings, the following-gap
     choice and the performance timer sit below the driving controls.
   - Automatic or manual shifting.
+  - **Drive mode: Normal or Sport** (one setting for every car, remembered;
+    Normal by default). For now it changes only how the automatic picks gears.
+    **Normal** behaves like a modern economy-minded automatic: holding a steady
+    speed that needs little power, it settles in the highest gear that keeps
+    the engine above about 1,150 rpm with at least half its torque in reserve
+    (a Cadillac CT5-V Blackwing cruises at 80 km/h in 9th at about 1,300 rpm),
+    and a part-throttle downshift must be asked for for 0.6 s, so it does not
+    hunt. **Sport** holds lower gears and keeps the engine above about
+    2,000 rpm (the same car runs 5th at about 2,850 rpm) and downshifts after
+    0.25 s. Full throttle and kickdown are identical in both, so benchmarks,
+    tests and drag runs do not change. The Ioniq 5 N's N e-Shift follows the
+    same rules; the Taycan's two-speed axle starts and cruises in 2nd in Normal
+    unless the pedal is pressed hard (as Porsche describes) and keeps the
+    earlier first-gear schedule in Sport. The cluster shows S instead of D in
+    Sport. Manual shifting, single-speed electric cars and CVTs are unaffected.
+    `docs/drive-modes/cruise-gears.md` lists every geared car's cruise gear and
+    engine speed at 50, 80 and 110 km/h before and in both modes.
   - A GPS-style performance timer records 0–100, 0–200 and ¼ mile while you drive.
   - **Auto Drive** (off by default): a simulator aid that works the accelerator
     and brake for you in any playable car. It holds 100 % throttle while the
@@ -232,8 +262,15 @@ headless tests run the same code.
   the rear, with its share capped.
 - **Gearbox.** Per-gear final drives and shift times with a torque dip and a
   ratio blend. The automatic shift schedule computes optimal full-throttle
-  upshift points and handles multi-gear kickdown and coasting downshifts. Manual
-  mode has over-rev protection and stall protection.
+  upshift points and handles multi-gear kickdown and coasting downshifts. At
+  part throttle it follows the drive mode: Normal upshifts early into the
+  highest gear whose predicted pedal (the same wheel torque in that gear, from
+  the engine's torque and friction curves) stays at or below 50 % with the
+  engine at or above max(1,150 rpm, 1.55 × idle), with 12 % rpm hysteresis
+  against its downshift line; Sport upshifts from about 3,200 rpm and keeps
+  2,000 rpm after an upshift. Part-throttle downshifts wait for the request to
+  hold (0.6 s Normal, 0.25 s Sport); kickdown and coasting downshifts do not.
+  Manual mode has over-rev protection and stall protection.
 - **Traction.** Tire μ by compound and width, with longitudinal weight transfer
   from CG height and wheelbase. Limits are modelled separately for RWD, FWD and
   AWD (the Haldex rear share is limited), with a traction-control slip margin.
@@ -338,8 +375,10 @@ every playable car, also when you switch cars mid-drive:
   simulator's on every car for now. Factory ACC data never gates Auto Drive.
 - **Four quick presets**: 1 bar 1.0 s, 2 bars 1.5 s, 3 bars 2.0 s, 4 bars
   2.5 s (time gaps: 5 m at a stop plus that many seconds of travel).
-- **Custom** (ACC page): your own time gap, 0.6–5.0 s in 0.1 s steps (grows
-  with speed, 5 m minimum at a stop), or a fixed distance, 5–250 m in 1 m
+- **Custom** (ACC page): your own time gap, anything from 0 s to 5.0 s to the
+  hundredth of a second (the − / + buttons step 0.1 s; it grows with speed,
+  5 m minimum at a stop, so 0 s follows at 5 m at every speed, and collision
+  avoidance works the same at every setting), or a fixed distance, 5–250 m in 1 m
   steps, held at every speed including at a stop. A fixed distance also plans
   slow closings (a queue braking to a stop), since its target does not shrink
   as the car slows.
@@ -624,6 +663,13 @@ Control with the boost link, MEDIUM or HIGH grip; at most one linked launch per 
 | `node scripts/cluster-review/motion-check.mjs` | Cluster transitions at simulated 60/120/144 Hz, jitter, dropped frames, reduced motion (after `npm run build`) |
 | `node scripts/cluster-review/viewport-check.mjs` | Cluster, paddles and touch at iPad, portrait and desktop sizes (after `npm run build`) |
 | `node scripts/cluster-review/capture.mjs` | Record the cluster and ACC captures in `docs/cluster-review/` (after `npm run build`) |
+| `node scripts/cluster-review/gauge-check.mjs` | Needle and value fill against the displayed value on each layout, held or while swiping, at simulated refresh rates (after `npm run build`; `--root` compares another build) |
+| `node scripts/cluster-review/acc-lane-check.mjs` | Adaptive-cruise lane view against the road strip and the simulated cars by id (after `npm run build`) |
+| `node scripts/cluster-review/lane-clear-check.mjs` | The adaptive-cruise lane canvas is fully cleared when another layout is shown (pixels; phone and iPad sizes, DPR 1 and 2, reduced motion) (after `npm run build`) |
+| `CRUISE_REPORT=<file.json> npx vitest run src/physics/__tests__/cruiseReport.test.ts` | Cruise gear, engine speed and pedal of every geared car at 50/80/110 km/h in Normal and Sport; `node scripts/drive-modes/render-cruise-report.mjs <before.json> <after.json> docs/drive-modes/cruise-gears.md` writes the comparison |
+| `node scripts/drive-modes/browser-check.mjs` | Drive mode in the browser: Cadillac cruise at 80 km/h in Normal and Sport, then the setting after a reload and on other cars (after `npm run build`) |
+| `node scripts/cluster-review/acc-first-save-check.mjs` | ACC page on a fresh profile: the first custom gap typed is the one saved by mouse, touch and keyboard, and shown in Live Drive after a reload (after `npm run build`; `--root` checks another build) |
+| `node scripts/cluster-review/compare-captures.mjs` | Matched captures of every layout at a steady speed, for before/after comparisons (after `npm run build`) |
 
 ## Assumptions and limitations
 

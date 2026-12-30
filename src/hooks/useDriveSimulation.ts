@@ -18,6 +18,7 @@ import { DriveScheduler } from './driveScheduler';
 import { SimClock } from './simClock';
 import type { TraceSample } from '../physics/runners';
 import type { ShiftRequestResult } from '../physics/simulator';
+import type { DriveMode } from '../physics/gearbox';
 import type { CouplingState, ShiftMode, SimVehicle } from '../physics/types';
 import { msToKmh } from '../physics/units';
 
@@ -149,6 +150,8 @@ export function useDriveSimulation(
   onLateRefusal?: (r: LateRefusal) => void,
   /** Following gap for Auto Drive (the global ACC setting resolved for this car). */
   gap: GapPolicy = SIM_DEFAULT_POLICY,
+  /** Global drive mode (Normal / Sport): the automatic's gear choice; applies to every car, also after a car change. */
+  driveMode: DriveMode = 'normal',
 ) {
   const loopRef = useRef<LiveDriveLoop | null>(null);
   const targets = useRef({ pointer: { throttle: 0, brake: 0 }, key: { throttle: 0, brake: 0 }, pad: { throttle: 0, brake: 0 } });
@@ -194,6 +197,7 @@ export function useDriveSimulation(
   }
   const loop = loopRef.current;
   loop.sim.shiftMode = shiftMode;
+  loop.sim.driveMode = driveMode;
   // Electric cars with a simulated stepped gearbox (e.g. N e-Shift): Live Drive only, off unless chosen.
   loop.sim.setVirtualShift(virtualShift);
 

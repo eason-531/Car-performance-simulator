@@ -75,7 +75,8 @@ function fakeDisplay({ hz, jitter, drop, seed }) {
   tick();
 }
 
-const SPRING_OMEGA = 16;
+// Must match SPRING_OMEGA in src/components/cluster/motion.ts.
+const SPRING_OMEGA = 13;
 const settleTime = (frames, from) => {
   const after = frames.filter((f) => f.t >= from);
   const end = after.findIndex((f, i) => i > 0 && f.pos === Math.round(f.pos) && after.slice(i).every((g) => g.pos === f.pos));
@@ -136,7 +137,7 @@ async function scenario(display, name, act, opts = {}) {
   const box = await page.locator('.cluster__stage').boundingBox();
   const t0 = await page.evaluate(() => performance.now());
   const marks = await act(page, box);
-  await page.waitForTimeout(1200);
+  await page.waitForTimeout(1500);
   const t1 = await page.evaluate(() => performance.now());
   await page.keyboard.up('w');
   const { frames, disp } = await page.evaluate(() => ({ frames: window.__frames, disp: window.__display }));

@@ -107,7 +107,7 @@ for (const car of cars) {
     const light = get('light-downshift');
     const kick = get('kickdown');
     const ls = light.shifts.find((s) => s.to < s.from && s.t >= 1);
-    const ks = kick.shifts.find((s) => s.to < s.from && s.throttle > 0.9);
+    const ks = kick.shifts.find((s) => s.to < s.from && s.throttle >= 0.85);
     const lightL = lufsSegment(raw(light), ls.t, ls.t + 0.8);
     const kickL = lufsSegment(raw(kick), ks.t, ks.t + 0.8);
     const band = 'highpass=f=1000,highpass=f=1000,lowpass=f=4000,lowpass=f=4000,';

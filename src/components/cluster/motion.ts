@@ -15,7 +15,8 @@
  * position and velocity of that instant (no snap); quick repeated swipes
  * step the target one layout further each time; a drag back reverses.
  */
-export const SPRING_OMEGA = 16; // rad/s: settles in about 0.5 s
+/** rad/s. 13 (was 16): a slightly longer, calmer change between layouts (about 0.7 s to settle, ~0.37 s for 95 % of the way). */
+export const SPRING_OMEGA = 13;
 /** Drag distance for one layout, as a fraction of the cluster's width. */
 export const DRAG_SPAN = 0.55;
 /** Dragged this far from where the finger took hold (layouts), or flicked this fast (layouts/s), it moves on. */

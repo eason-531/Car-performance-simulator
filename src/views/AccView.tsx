@@ -8,6 +8,7 @@ import {
   GAP_PRESETS,
   STANDSTILL_GAP_M,
   customPolicy,
+  fmtGapS,
   normaliseDistance,
   normaliseTime,
   policyText,
@@ -57,13 +58,14 @@ export function AccView() {
   const [draft, setDraft] = useState<{ mode: CustomGapMode; text: string } | null>(null);
   const [mode, setMode] = useState<CustomGapMode>(saved.mode);
   const value = mode === 'time' ? saved.timeS : saved.distanceM;
-  const text = draft && draft.mode === mode ? draft.text : mode === 'time' ? value.toFixed(1) : String(value);
+  const text = draft && draft.mode === mode ? draft.text : mode === 'time' ? fmtGapS(value) : String(value);
   const range = mode === 'time' ? CUSTOM_TIME_RANGE_S : CUSTOM_DISTANCE_RANGE_M;
   const stepSize = mode === 'time' ? CUSTOM_TIME_STEP_S : CUSTOM_DISTANCE_STEP_M;
   const unit = mode === 'time' ? 's' : 'm';
-  const parsed = Number(text.replace(',', '.'));
+  // Empty, whitespace-only or non-numeric text is not a number (Number('') would be 0 and clamp to the minimum).
+  const parsed = text.trim() === '' ? NaN : Number(text.trim().replace(',', '.'));
   const normalised = mode === 'time' ? normaliseTime(parsed) : normaliseDistance(parsed);
-  const invalid = text.trim() === '' || normalised === null;
+  const invalid = normalised === null;
   const clamped = !invalid && normalised !== parsed;
 
   const counts = useMemo(() => {
@@ -76,22 +78,25 @@ export function AccView() {
 
   /** The custom gap as it would be saved with the number in the field. */
   const candidate = (): CustomGap | null => {
-    if (normalised === null) return null;
+    // Invalid text never replaces the saved (and possibly active) gap.
+    if (invalid || normalised === null) return null;
     return mode === 'time' ? { ...saved, mode, timeS: normalised } : { ...saved, mode, distanceM: normalised };
   };
   const commit = (select: boolean) => {
     const c = candidate();
     if (!c) return;
+    // Nothing saved yet: leaving the field keeps the typed number for "Use custom gap" (the button's click
+    // comes after the field's blur, and used to find the number already cleared).
+    if (!select && !settings.custom) return;
     setDraft(null);
     // Editing an unselected custom gap saves it without switching to it; "Use custom gap" selects it.
-    if (!select && !settings.custom) return;
     app.setAccGap({ choice: select ? 'custom' : settings.choice, custom: c });
   };
   const step = (dir: 1 | -1) => {
-    const base = normalised ?? value;
+    const base = invalid || normalised === null ? value : normalised;
     const next = mode === 'time' ? normaliseTime(base + dir * stepSize) : normaliseDistance(base + dir * stepSize);
     if (next === null) return;
-    setDraft({ mode, text: mode === 'time' ? next.toFixed(1) : String(next) });
+    setDraft({ mode, text: mode === 'time' ? fmtGapS(next) : String(next) });
     if (settings.custom) app.setAccGap({ ...settings, custom: mode === 'time' ? { ...saved, mode, timeS: next } : { ...saved, mode, distanceM: next } });
   };
   const switchMode = (m: CustomGapMode) => {
@@ -186,7 +191,11 @@ export function AccView() {
                 value={text}
                 aria-invalid={invalid}
                 onChange={(e) => setDraft({ mode, text: e.target.value })}
-                onBlur={() => commit(false)}
+                onBlur={() => {
+                  // Leaving the field with no valid number shows the saved value again (nothing is saved).
+                  if (invalid) setDraft(null);
+                  else commit(false);
+                }}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter') commit(false);
                 }}
@@ -204,9 +213,11 @@ export function AccView() {
             {invalid
               ? `Enter a number between ${range[0]} and ${range[1]} ${unit}.`
               : clamped
-                ? `Will be saved as ${mode === 'time' ? normalised!.toFixed(1) : normalised} ${unit} (range ${range[0]}–${range[1]} ${unit}, steps of ${stepSize} ${unit}).`
+                ? `Will be saved as ${mode === 'time' ? fmtGapS(normalised!) : normalised} ${unit} (range ${range[0]}–${range[1]} ${unit}${mode === 'time' ? ', to 0.01 s' : `, steps of ${stepSize} ${unit}`}).`
                 : mode === 'time'
-                  ? `Grows with speed: ${STANDSTILL_GAP_M} m at a stop plus this many seconds of travel.`
+                  ? normalised !== null && normalised < 0.6
+                    ? `Very short: ${STANDSTILL_GAP_M} m plus ${fmtGapS(normalised)} s of travel${normalised === 0 ? ' (5 m at every speed)' : ''}. Collision avoidance still brakes for a lead that closes in.`
+                    : `Grows with speed: ${STANDSTILL_GAP_M} m at a stop plus this many seconds of travel.`
                   : 'Held at every speed, including at a stop.'}
           </p>
           <Preview policy={customPolicy(preview)} />

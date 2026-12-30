@@ -59,8 +59,15 @@ export interface AccGapSettings {
   custom: CustomGap | null;
 }
 
-/** Accepted input ranges and resolution. */
-export const CUSTOM_TIME_RANGE_S: readonly [number, number] = [0.6, 5];
+/**
+ * Accepted input ranges and resolution. A custom time gap can be anything from
+ * 0 s (the standstill gap at every speed) to 5 s, to the hundredth of a second;
+ * the − / + buttons step by 0.1 s. Short gaps never change collision avoidance.
+ */
+export const CUSTOM_TIME_RANGE_S: readonly [number, number] = [0, 5];
+/** Rounding of a typed time gap, s. */
+export const CUSTOM_TIME_RESOLUTION_S = 0.01;
+/** − / + button step, s. */
 export const CUSTOM_TIME_STEP_S = 0.1;
 export const CUSTOM_DISTANCE_RANGE_M: readonly [number, number] = [STANDSTILL_GAP_M, 250];
 export const CUSTOM_DISTANCE_STEP_M = 1;
@@ -71,13 +78,27 @@ export function defaultAccGap(): AccGapSettings {
   return { choice: 'default', custom: null };
 }
 
-const round = (v: number, step: number) => Math.round(v / step) * step;
 const clampTo = (v: number, [lo, hi]: readonly [number, number]) => Math.min(hi, Math.max(lo, v));
 
-/** A typed number as a custom time gap: clamped to the range and rounded to 0.1 s (null if not a number). */
+/**
+ * Rounds half up on the decimal value as typed: 0.145 → 0.15 and 0.005 → 0.01 alike (dividing by 0.01 in
+ * binary floating point sees 0.145 as 14.4999…, so ties used to go either way).
+ */
+function roundDecimal(v: number, step: number): number {
+  return Math.round(Number((v / step).toPrecision(12))) * step;
+}
+
+/** A typed number as a custom time gap: clamped to the range and rounded (half up) to 0.01 s (null if not a number). */
 export function normaliseTime(v: number): number | null {
   if (!Number.isFinite(v)) return null;
-  return Number(clampTo(round(v, CUSTOM_TIME_STEP_S), CUSTOM_TIME_RANGE_S).toFixed(1));
+  // `+ 0` turns −0 into 0.
+  return Number(clampTo(roundDecimal(v, CUSTOM_TIME_RESOLUTION_S), CUSTOM_TIME_RANGE_S).toFixed(2)) + 0;
+}
+
+/** A time gap for display: "2.0", "0.3", "0.25" (two decimals only when the hundredths are set). */
+export function fmtGapS(t: number): string {
+  const tenths = Math.round(t * 10);
+  return Math.abs(t * 10 - tenths) < 1e-6 ? (tenths / 10).toFixed(1) : t.toFixed(2);
 }
 
 /** A typed number as a custom distance: clamped to the range and rounded to whole metres (null if not a number). */
@@ -128,9 +149,9 @@ export function policyKey(p: GapPolicy): string {
   return p.kind === 'time' ? `t${p.timeGapS}` : `d${p.distanceM}`;
 }
 
-/** Short text for a policy: "2.0 s" or "40 m". */
+/** Short text for a policy: "2.0 s", "0.25 s" or "40 m". */
 export function policyText(p: GapPolicy): string {
-  return p.kind === 'time' ? `${p.timeGapS.toFixed(1)} s` : `${Math.round(p.distanceM)} m`;
+  return p.kind === 'time' ? `${fmtGapS(p.timeGapS)} s` : `${Math.round(p.distanceM)} m`;
 }
 
 /** What the car's Default resolves to. Built by `factoryAcc.ts`. */
